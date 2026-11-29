@@ -241,6 +241,19 @@ func (p chatPlane) recoverContinuation(ctx context.Context, c *client.Client, se
 	return cont, true
 }
 
+// decidedState is the card state a decision response reports ("status"), for a card the view no longer
+// lists (a settled card from before the person's last typed turn).
+func decidedState(raw json.RawMessage) string {
+	var out struct {
+		Status string `json:"status"`
+	}
+	_ = json.Unmarshal(raw, &out)
+	if out.Status == "" {
+		return "decided"
+	}
+	return out.Status
+}
+
 func continuationOf(raw json.RawMessage) string {
 	var out struct {
 		ContinuationRunID string `json:"continuation_run_id"`

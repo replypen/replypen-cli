@@ -12,3 +12,12 @@ func TestLocalServerOnlyThisMachine(t *testing.T) {
 		}
 	}
 }
+
+func TestDecidedStateFromResponse(t *testing.T) {
+	if got := decidedState([]byte(`{"status":"rejected"}`)); got != "rejected" {
+		t.Fatalf("got %q", got)
+	}
+	if got := decidedState([]byte(`{}`)); got != "decided" {
+		t.Fatalf("got %q", got)
+	}
+}

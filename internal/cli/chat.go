@@ -562,11 +562,11 @@ func chatCardDecideCmd(e *env) *cobra.Command {
 				}
 				return err
 			}
-			after := card
+			state := decidedState(res.Decision)
 			if c2, ferr := findCard(view, card.Ref); ferr == nil {
-				after = c2
+				state = c2.State
 			}
-			_, _ = fmt.Fprintf(e.out, "decided %s → %s: card is %s\n", card.Ref, move.Outcome, after.State)
+			_, _ = fmt.Fprintf(e.out, "decided %s → %s: card is %s\n", card.Ref, move.Outcome, state)
 			if res.Continuation != "" {
 				_, _ = fmt.Fprintf(e.out, "continuation run: %s\n", res.Continuation)
 			}
