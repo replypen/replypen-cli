@@ -3,6 +3,9 @@ package cli
 import (
 	"context"
 	"fmt"
+	"io"
+	"os"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -57,7 +60,7 @@ type scopeResolution struct {
 var devicePollWait func(time.Duration) <-chan time.Time
 
 func newLoginCmd(e *env) *cobra.Command {
-	var device bool
+	var device, withToken bool
 	cmd := &cobra.Command{
 		Use:   "login",
 		Short: "Sign in with OAuth (PKCE loopback by default, --device for headless)",
@@ -79,6 +82,9 @@ func newLoginCmd(e *env) *cobra.Command {
 			}
 
 			e.noteEnv(res, base)
+			if withToken {
+				return e.loginWithToken(res, base)
+			}
 			oc := oauth.NewClient(base)
 			oc.PollWait = devicePollWait
 			ctx, cancel := context.WithTimeout(e.ctx(), loginTimeout)
@@ -114,7 +120,36 @@ func newLoginCmd(e *env) *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&device, "device", false, "use the device-authorization flow (headless/SSH — no local browser)")
+	cmd.Flags().BoolVar(&withToken, "with-token", false, "read an access token the server issued from stdin (no browser, no refresh), e.g. a dev box's seeded bearer")
 	return cmd
+}
+
+// loginWithToken stores an access token read from stdin as the profile's credential: no refresh token, so
+// it lasts as long as the server honours it. For a dev box's seeded bearer and CI.
+func (e *env) loginWithToken(res config.Resolved, base string) error {
+	in := e.in
+	if in == nil {
+		in = os.Stdin
+	}
+	if f, ok := in.(*os.File); ok {
+		if fi, err := f.Stat(); err == nil && fi.Mode()&os.ModeCharDevice != 0 {
+			return fmt.Errorf("--with-token reads the token from a pipe (echo \"$TOKEN\" | rp auth login --with-token), never a terminal")
+		}
+	}
+	raw, err := io.ReadAll(io.LimitReader(in, 64<<10))
+	if err != nil {
+		return err
+	}
+	tok := strings.TrimSpace(string(raw))
+	if tok == "" || strings.ContainsAny(tok, " \t\n") {
+		return fmt.Errorf("--with-token reads one access token from stdin")
+	}
+	t := token.Token{AccessToken: tok, ExpiresAt: time.Now().Add(365 * 24 * time.Hour), BaseURL: base}
+	if err := token.Save(config.StoreKey(base, res.Profile), t); err != nil {
+		return err
+	}
+	_, _ = fmt.Fprintf(e.out, "logged in — token stored for profile %q%s\n", res.Profile, onServer(base))
+	return nil
 }
 
 // newLogoutCmd builds `rp auth logout` — revoke the profile's tokens server-side (best-effort) and clear them

@@ -3667,10 +3667,10 @@ Available Commands:
   set         Change values (sparse, validate-then-apply server-side)
   secret      Manage the dedicated chat signing secret
   token       Mint a five-minute server chat token
-  send        Send one chat turn and print its SSE frames and session + run IDs
-  replay      Replay a file of user messages as one chat session and tabulate tier, time and answer per turn
-  session     Print a session's persisted transcript as the widget would reopen it
-  decide      Settle a chat card (e.g. publish or decline a website change) and print its projection
+  send        Send one chat turn, then print what the person now sees: the answer, open questions, cards and the command per move
+  replay      Run a chat scenario file (send, answer, decide, expect) and tabulate each step
+  session     Print what a conversation shows now: answer, open questions, cards and their moves (-o json: the transcript)
+  decide      Press a card's button (a move from the session view); --wait follows the answer that comes back
   card        Print a chat card's current projection (--wait polls until it settles)
   follow      Stream a still-running turn (e.g. a card's review_run_id) like send
   attachment  Download one file of your own conversation (e.g. a review screenshot)
@@ -3798,18 +3798,24 @@ Global Flags:
       --tenant string    override the login tenant where supported (default: RC_TENANT)
 
 $ rp project chat send --help
-Send one chat turn and print its SSE frames and session + run IDs
+Sends one turn (opening a conversation unless --session), waits for it, then prints the session view:
+the answer, the open question set and every card with its reviewable content and the exact
+`rp project chat decide` command per move. -o json prints {session_id, run_id, tier, view}.
+--file PATH (or - for stdin) sends pasted multi-line text as an ordinary text part. --raw prints
+the SSE frames and the session/run ids instead (the old output).
 
 Usage:
   rp project chat send [message] [flags]
 
 Flags:
       --action string        action slug for --intent action_modify
-      --answer stringArray   answer the latest data question as key=value (repeat for multiple answers)
+      --answer stringArray   answer the open question set as key=value (repeat for multiple answers)
+      --file string          read the message text from a file (- = stdin), e.g. pasted multi-line text; a positional message is prepended
       --integration string   connector key for --intent integration_setup (e.g. clickup)
       --intent string        seed the new --lane setup conversation like chat/new?intent=…: integration_setup, action_create, action_modify
       --lane string          dashboard lane over the OAuth login instead of an embed token: setup (Set up & improve) or data (Ask your data)
       --origin string        embedding-page origin (default: token origin claim)
+      --raw                  print the SSE frames and the session/run ids instead of the session view
       --session string       existing chat session ID (opens a new session when omitted)
       --tier string          session tier for a new --lane conversation: standard (Quick) or pro (Deeper)
       --token string         embed chat token (default: RC_CHAT_TOKEN)
@@ -3825,19 +3831,32 @@ Global Flags:
       --tenant string    override the login tenant where supported (default: RC_TENANT)
 
 $ rp project chat replay --help
-One user message per non-empty line; lines starting with # are skipped and a line `---` starts a fresh session for the lines after it. Turns run sequentially, each waiting for its answer. --tier is the initial pick, sent only on a session's first turn; later turns let the host route. `-o json` prints the array of turns.
+One step per line, `#` comments, `---` starts a fresh conversation:
+  send: <text>            a user turn (a bare line is a send too)
+  send <<END … END        a multi-line turn (pasted text) up to a line holding only END
+  answer: k=v [k=v …]     answer the open question set
+  decide: <kind> <move>   press <move> on the newest open card of <kind>, then wait like decide --wait
+  expect: <regex>         the latest answer matches (Go regexp; (?i) for case-insensitive)
+  expect-card: <kind> [state]   the view lists a card of <kind> (in <state>)
+  expect-state: <state>   the view state (idle, waiting, running, closed)
+Header lines before the first step set defaults the flags override: lane:, tier:, intent:,
+integration:, action:. Each step waits for the conversation to settle. A failed expect is reported
+and the run stops there, non-zero. A file with a decide step needs --allow-decide, and an explicit
+--project on any non-local server. `-o json` prints the step array.
 
 Usage:
   rp project chat replay <file> [flags]
 
 Flags:
       --action string        action slug for --intent action_modify
+      --allow-decide         let decide: steps press card buttons (they change real state: a brain commit, an action run)
       --integration string   connector key for --intent integration_setup (e.g. clickup)
       --intent string        seed the new --lane setup conversation like chat/new?intent=…: integration_setup, action_create, action_modify
       --lane string          dashboard lane over the OAuth login instead of an embed token: setup (Set up & improve) or data (Ask your data)
       --origin string        embedding-page origin (default: token origin claim)
       --session string       continue this existing session (until the first ---)
       --tier string          session tier for a new --lane conversation: standard (Quick) or pro (Deeper)
+      --timeout duration     give up on the whole scenario after this long (default 1h0m0s)
       --token string         embed chat token (default: RC_CHAT_TOKEN)
 
 Global Flags:
@@ -3851,7 +3870,7 @@ Global Flags:
       --tenant string    override the login tenant where supported (default: RC_TENANT)
 
 $ rp project chat session --help
-Print a session's persisted transcript as the widget would reopen it
+Print what a conversation shows now: answer, open questions, cards and their moves (-o json: the transcript)
 
 Usage:
   rp project chat session <id> [flags]
@@ -3872,16 +3891,23 @@ Global Flags:
       --tenant string    override the login tenant where supported (default: RC_TENANT)
 
 $ rp project chat decide --help
-Settle a chat card (e.g. publish or decline a website change) and print its projection
+<card> is the ref the session view prints (e.g. brain-changes/<id>), its id or a unique id prefix;
+<move> is the move's outcome or label (accept, decline, confirm, publish…). --text fills the move's
+input (an edited memory text). --wait follows the continuation turn a decision starts (the action
+card's result answer) and waits out a busy card (a brain change saving until live or failed), then
+prints the view. Raw form: --card <route> posts {outcome} to that route without reading the view.
 
 Usage:
-  rp project chat decide <session-id> <card-id> <outcome> [flags]
+  rp project chat decide <session-id> <card> <move> [flags]
 
 Flags:
-      --card string     card route: website-changes, actions, memories, brain-changes, outbound-batches (default "website-changes")
-      --lane string     dashboard lane over the OAuth login instead of an embed token: setup (Set up & improve) or data (Ask your data)
-      --origin string   embedding-page origin (default: token origin claim)
-      --token string    embed chat token (default: RC_CHAT_TOKEN)
+      --card string        card route for the raw form (website-changes, actions, memories, brain-changes, …); decide reads it from the session view when omitted (default "website-changes")
+      --lane string        dashboard lane over the OAuth login instead of an embed token: setup (Set up & improve) or data (Ask your data)
+      --origin string      embedding-page origin (default: token origin claim)
+      --text string        the move's input field (e.g. the memory text as you want it saved)
+      --timeout duration   give up (non-zero exit) after this long (default 20m0s)
+      --token string       embed chat token (default: RC_CHAT_TOKEN)
+      --wait               follow the continuation turn and wait until no card is busy, then print the view
 
 Global Flags:
       --no-preview       write large output artifacts but omit head/tail previews
@@ -3900,7 +3926,7 @@ Usage:
   rp project chat card <session-id> <card-id> [flags]
 
 Flags:
-      --card string        card route: website-changes, actions, memories, brain-changes, outbound-batches (default "website-changes")
+      --card string        card route for the raw form (website-changes, actions, memories, brain-changes, …); decide reads it from the session view when omitted (default "website-changes")
       --lane string        dashboard lane over the OAuth login instead of an embed token: setup (Set up & improve) or data (Ask your data)
       --origin string      embedding-page origin (default: token origin claim)
       --timeout duration   with --wait: give up (non-zero exit) after this long (default 20m0s)
@@ -5976,7 +6002,8 @@ Usage:
   rp auth login [flags]
 
 Flags:
-      --device   use the device-authorization flow (headless/SSH — no local browser)
+      --device       use the device-authorization flow (headless/SSH — no local browser)
+      --with-token   read an access token the server issued from stdin (no browser, no refresh), e.g. a dev box's seeded bearer
 
 Global Flags:
       --no-preview       write large output artifacts but omit head/tail previews

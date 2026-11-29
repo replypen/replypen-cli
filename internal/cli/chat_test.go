@@ -196,7 +196,7 @@ func TestChatSendPrintsSSE(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 	e, out, _ := newTestEnv(t, srv, "table")
-	if err := run(t, e, "project", "chat", "send", "hello", "--token", token); err != nil {
+	if err := run(t, e, "project", "chat", "send", "hello", "--raw", "--token", token); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(out.String(), "[DONE]") {
@@ -258,7 +258,7 @@ func TestChatSendAnswersLatestQuestionInExistingSession(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 	e, out, _ := newTestEnv(t, srv, "table")
-	if err := run(t, e, "project", "chat", "send", "--token", token, "--session", sessionID, "--answer", "area=billing", "--answer", "detail=nightly"); err != nil {
+	if err := run(t, e, "project", "chat", "send", "--raw", "--token", token, "--session", sessionID, "--answer", "area=billing", "--answer", "detail=nightly"); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.HasSuffix(out.String(), "run_id: run-answer\n") {
@@ -283,7 +283,7 @@ func TestChatSendSSEErrorIsNonZeroAndKeepsRunID(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 	e, out, _ := newTestEnv(t, srv, "table")
-	err := run(t, e, "project", "chat", "send", "hello", "--token", token, "--session", "11111111-1111-1111-1111-111111111111")
+	err := run(t, e, "project", "chat", "send", "hello", "--raw", "--token", token, "--session", "11111111-1111-1111-1111-111111111111")
 	if err == nil || !strings.Contains(err.Error(), "grounding failed") {
 		t.Fatalf("error = %v", err)
 	}
@@ -408,7 +408,7 @@ func TestChatSendLaneSetupUsesDashboardBearerMount(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 	e, out, _ := newTestEnv(t, srv, "table")
-	if err := run(t, e, "--project", "alpha", "project", "chat", "send", "--lane", "setup", "--intent", "integration_setup", "--integration", "clickup", "set it up"); err != nil {
+	if err := run(t, e, "--project", "alpha", "project", "chat", "send", "--raw", "--lane", "setup", "--intent", "integration_setup", "--integration", "clickup", "set it up"); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.HasSuffix(out.String(), "session_id: 22222222-2222-2222-2222-222222222222\nrun_id: run-setup\ntier: pro\n") {
@@ -434,7 +434,10 @@ func TestChatSendLaneTenantScopeAndSessionRead(t *testing.T) {
 	})
 	mux.HandleFunc("GET /api/v1/projects/alpha/tenants/north/chat/dashboard/session/{id}", func(w http.ResponseWriter, r *http.Request) {
 		requireAuth(t, r)
-		_, _ = w.Write([]byte(`{"session_id":"` + r.PathValue("id") + `","messages":[]}`))
+		if r.URL.Query().Get("view") != "1" {
+			t.Fatalf("session read without ?view=1: %s", r.URL.String())
+		}
+		_, _ = w.Write([]byte(`{"session_id":"` + r.PathValue("id") + `","messages":[],"view":{"state":"idle","last_answer":"42 bookings","cards":[]}}`))
 	})
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { t.Fatalf("unexpected %s %s", r.Method, r.URL.String()) })
 	srv := httptest.NewServer(mux)
@@ -443,7 +446,8 @@ func TestChatSendLaneTenantScopeAndSessionRead(t *testing.T) {
 	if err := run(t, e, "--project", "alpha", "--tenant", "north", "project", "chat", "send", "--lane", "data", "--tier", "pro", "how many?"); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), "run_id: run-data\n") {
+	if !strings.Contains(out.String(), "state: idle") || !strings.Contains(out.String(), "42 bookings") ||
+		!strings.Contains(out.String(), "next: rp project chat send --lane data --project alpha --tenant north --session 33333333-3333-3333-3333-333333333333") {
 		t.Fatalf("output = %q", out.String())
 	}
 	e, out, _ = newTestEnv(t, srv, "json")
@@ -470,9 +474,9 @@ func TestChatSendLaneRejectsBadCombinations(t *testing.T) {
 	}
 }
 
-// Replay: one session per `---` segment, --tier only on a segment's first turn, the header-driven tier
-// per turn, and a reported switch between consecutive turns of one session.
-func TestChatReplayRunsTurnsOnOneSessionAndReportsSwitch(t *testing.T) {
+// Replay: one session per `---` segment, --tier only on a segment's first turn, expect against the view,
+// decide through the view's own move (route + body come from the server), and a reported tier switch.
+func TestChatReplayRunsScenarioThroughTheView(t *testing.T) {
 	mux := http.NewServeMux()
 	chatTestProjects(mux)
 	sessions := 0
@@ -486,55 +490,68 @@ func TestChatReplayRunsTurnsOnOneSessionAndReportsSwitch(t *testing.T) {
 		_, _ = fmt.Fprintf(w, `{"session_id":"sess-%d"}`, sessions)
 	})
 	tiers := []string{"standard", "pro", "pro"}
-	turn := 0
+	turn, decided := 0, 0
 	mux.HandleFunc("POST /api/v1/projects/alpha/chat/dashboard/message", func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&body)
-		wantSession := "sess-1"
-		if turn == 2 {
-			wantSession = "sess-2"
-		}
 		_, hasTier := body["tier"]
-		if body["session_id"] != wantSession || hasTier != (turn != 1) {
+		if hasTier != (turn != 1) {
 			t.Fatalf("turn %d body = %v", turn+1, body)
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.Header().Set("X-Chat-Tier", tiers[turn])
 		turn++
-		_, _ = fmt.Fprintf(w, "data: {\"type\":\"start\",\"messageId\":\"run-%d\"}\n\ndata: {\"type\":\"text-delta\",\"delta\":\"answer \"}\n\ndata: {\"type\":\"text-delta\",\"delta\":\"%d\\nmore\"}\n\ndata: [DONE]\n\n", turn, turn)
+		_, _ = fmt.Fprintf(w, "data: {\"type\":\"start\",\"messageId\":\"run-%d\"}\n\ndata: [DONE]\n\n", turn)
+	})
+	mux.HandleFunc("GET /api/v1/projects/alpha/chat/dashboard/session/{id}", func(w http.ResponseWriter, r *http.Request) {
+		state, card := "waiting", `{"ref":"actions/ac-1","kind":"actions","id":"ac-1","state":"awaiting_decision","open":true,"content":{},"moves":[{"label":"Confirm","outcome":"confirm","method":"POST","target":"actions/ac-1/decision","body":{"outcome":"confirm"},"continues":true}]}`
+		answer := fmt.Sprintf("answer %d", turn)
+		if decided > 0 {
+			state, answer = "idle", "receipt sent"
+			card = `{"ref":"actions/ac-1","kind":"actions","id":"ac-1","state":"succeeded","open":false,"content":{},"moves":[]}`
+		}
+		_, _ = fmt.Fprintf(w, `{"view":{"state":%q,"last_answer":%q,"last_run_id":"run-%d","cards":[%s]}}`, state, answer, turn+decided, card)
+	})
+	mux.HandleFunc("POST /api/v1/projects/alpha/chat/dashboard/session/{id}/actions/ac-1/decision", func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if body["outcome"] != "confirm" {
+			t.Fatalf("decision body = %v", body)
+		}
+		decided++
+		_, _ = w.Write([]byte(`{"status":"succeeded","continuation_run_id":"run-cont"}`))
+	})
+	mux.HandleFunc("GET /api/v1/projects/alpha/chat/dashboard/session/{id}/runs/run-cont/stream", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { t.Fatalf("unexpected %s %s", r.Method, r.URL.String()) })
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
-	path := filepath.Join(t.TempDir(), "script.txt")
-	if err := os.WriteFile(path, []byte("# warm-up\nhow many bookings?\n\nand per week?\n---\nhello again\n"), 0o600); err != nil {
+	path := filepath.Join(t.TempDir(), "script.replay")
+	script := "# warm-up\nlane: data\nhow many bookings?\nexpect: answer 1\nsend <<END\nline one\nline two\nEND\nexpect-card: actions awaiting_decision\ndecide: actions confirm\nexpect: receipt sent\nexpect-card: actions succeeded\n---\nhello again\nexpect: nope\n"
+	if err := os.WriteFile(path, []byte(script), 0o600); err != nil {
 		t.Fatal(err)
+	}
+	e, _, _ := newTestEnv(t, srv, "table")
+	if err := run(t, e, "--project", "alpha", "project", "chat", "replay", path, "--tier", "standard"); err == nil {
+		t.Fatal("decide without --allow-decide ran")
+	}
+	if decided != 0 || turn != 0 {
+		t.Fatalf("refused scenario still sent (%d turns, %d decisions)", turn, decided)
 	}
 	e, out, _ := newTestEnv(t, srv, "table")
-	if err := run(t, e, "--project", "alpha", "project", "chat", "replay", path, "--lane", "data", "--tier", "standard"); err != nil {
-		t.Fatal(err)
+	err := run(t, e, "--project", "alpha", "project", "chat", "replay", path, "--tier", "standard", "--allow-decide")
+	if err == nil || !strings.Contains(err.Error(), "line 15") {
+		t.Fatalf("err = %v, want the failing expect on line 15", err)
 	}
 	got := out.String()
-	for _, want := range []string{"1  standard", "2  pro", "run-2", "answer 2 more", "session_id: sess-1\nsession_id: sess-2\nswitched at turn 2 (standard → pro)\n"} {
+	for _, want := range []string{"run-cont", "receipt sent", "session_id: sess-1\nsession_id: sess-2\nswitched at step 3 (standard → pro)\n", "FAIL: answer does not match"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("missing %q in:\n%s", want, got)
 		}
 	}
-	if strings.Contains(got, "turn 3") {
-		t.Fatalf("a new session is not a switch:\n%s", got)
-	}
-
-	sessions, turn = 0, 0
-	e, out, _ = newTestEnv(t, srv, "json")
-	if err := run(t, e, "--project", "alpha", "project", "chat", "replay", path, "--lane", "data", "--tier", "standard"); err != nil {
-		t.Fatal(err)
-	}
-	var rows []chatTurnResult
-	if err := json.Unmarshal(out.Bytes(), &rows); err != nil {
-		t.Fatalf("json: %v (%q)", err, out.String())
-	}
-	if len(rows) != 3 || rows[2].SessionID != "sess-2" || rows[1].Tier != "pro" || rows[0].Message != "how many bookings?" {
-		t.Fatalf("rows = %+v", rows)
+	if decided != 1 {
+		t.Fatalf("decided %d times, want 1", decided)
 	}
 }
 

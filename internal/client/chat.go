@@ -150,8 +150,26 @@ func (c *Client) ChatOpen(ctx context.Context, project, origin, token string) (s
 }
 
 func (c *Client) ChatSession(ctx context.Context, project, origin, token, sessionID string) (json.RawMessage, error) {
-	path := "/chat/v1/session/" + url.PathEscape(sessionID) + "?project=" + url.QueryEscape(project)
+	path := "/chat/v1/session/" + url.PathEscape(sessionID) + "?view=1&project=" + url.QueryEscape(project)
 	return c.fetch(ctx, embedSpec(http.MethodGet, path, origin, token, nil))
+}
+
+// ChatSessionMove POSTs one move the session view advertised on the embed plane: target is relative to
+// the session (`actions/<id>/decision`), body is the move's own body.
+func (c *Client) ChatSessionMove(ctx context.Context, project, origin, token, sessionID, target string, body map[string]any) (json.RawMessage, error) {
+	raw, err := moveBody(body)
+	if err != nil {
+		return nil, err
+	}
+	path := "/chat/v1/session/" + url.PathEscape(sessionID) + "/" + target + "?project=" + url.QueryEscape(project)
+	return c.fetch(ctx, embedSpec(http.MethodPost, path, origin, token, raw))
+}
+
+func moveBody(body map[string]any) ([]byte, error) {
+	if len(body) == 0 {
+		return nil, nil
+	}
+	return json.Marshal(body)
 }
 
 func (c *Client) ChatSend(ctx context.Context, project, origin, token, sessionID, messageID string, parts []map[string]any, out io.Writer) (ChatTurn, error) {
@@ -233,9 +251,19 @@ func (c *Client) dashboardChatOpen(ctx context.Context, spec sendSpec) (string, 
 	return out.SessionID, nil
 }
 
-// DashboardChatSession re-reads a dashboard conversation's persisted transcript.
+// DashboardChatSession re-reads a dashboard conversation's persisted transcript plus its view (open
+// question set, cards and their moves).
 func (c *Client) DashboardChatSession(ctx context.Context, project, tenant, sessionID string) (json.RawMessage, error) {
-	return c.fetch(ctx, sendSpec{method: http.MethodGet, path: dashboardChatPath(project, tenant, "/session/"+url.PathEscape(sessionID))})
+	return c.fetch(ctx, sendSpec{method: http.MethodGet, path: dashboardChatPath(project, tenant, "/session/"+url.PathEscape(sessionID)) + "?view=1"})
+}
+
+// DashboardChatSessionMove is ChatSessionMove on the dashboard plane over the OAuth bearer.
+func (c *Client) DashboardChatSessionMove(ctx context.Context, project, tenant, sessionID, target string, body map[string]any) (json.RawMessage, error) {
+	raw, err := moveBody(body)
+	if err != nil {
+		return nil, err
+	}
+	return c.fetch(ctx, sendSpec{method: http.MethodPost, path: dashboardChatPath(project, tenant, "/session/"+url.PathEscape(sessionID)+"/"+target), body: raw})
 }
 
 // DashboardChatCardStatus reads one card's current projection on the dashboard plane.

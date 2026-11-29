@@ -144,9 +144,9 @@ func (l chatLane) validate() error {
 }
 
 // open starts a dashboard conversation: an intent-seeded setup session, or a plain one in the lane.
-func (l chatLane) open(e *env, c *client.Client, project, tenant string) (string, error) {
+func (l chatLane) open(ctx context.Context, c *client.Client, project, tenant string) (string, error) {
 	if l.intent == "" {
-		return c.DashboardChatOpen(e.ctx(), project, tenant, l.lane, l.tier)
+		return c.DashboardChatOpen(ctx, project, tenant, l.lane, l.tier)
 	}
 	params := url.Values{}
 	if l.integration != "" {
@@ -155,47 +155,82 @@ func (l chatLane) open(e *env, c *client.Client, project, tenant string) (string
 	if l.action != "" {
 		params.Set("action", l.action)
 	}
-	return c.DashboardChatOpenIntent(e.ctx(), project, tenant, l.intent, params)
+	return c.DashboardChatOpenIntent(ctx, project, tenant, l.intent, params)
 }
 
 func chatSendCmd(e *env) *cobra.Command {
-	var token, origin, sessionID string
+	var token, origin, sessionID, file string
 	var answerFlags []string
+	var raw bool
 	var lane chatLane
-	cmd := &cobra.Command{Use: "send [message]", Short: "Send one chat turn and print its SSE frames and session + run IDs", Args: cobra.MaximumNArgs(1), RunE: func(_ *cobra.Command, args []string) error {
-		if err := lane.validate(); err != nil {
-			return err
-		}
-		if len(args) == 0 && len(answerFlags) == 0 {
-			return fmt.Errorf("a message or at least one --answer key=value is required")
-		}
-		if sessionID == "" && len(answerFlags) > 0 {
-			return fmt.Errorf("--session is required with --answer")
-		}
-		if sessionID != "" && lane.intent != "" {
-			return fmt.Errorf("--intent opens a new conversation; drop --session")
-		}
-		plane, c, err := resolveChatPlane(e, lane, token, origin)
-		if err != nil {
-			return err
-		}
-		turn, sendErr := sendChatTurn(e, c, plane, sessionID, lane.tier, args, answerFlags, e.out)
-		if turn.SessionID == "" {
+	cmd := &cobra.Command{Use: "send [message]", Short: "Send one chat turn, then print what the person now sees: the answer, open questions, cards and the command per move",
+		Long: "Sends one turn (opening a conversation unless --session), waits for it, then prints the session view:\n" +
+			"the answer, the open question set and every card with its reviewable content and the exact\n" +
+			"`rp project chat decide` command per move. -o json prints {session_id, run_id, tier, view}.\n" +
+			"--file PATH (or - for stdin) sends pasted multi-line text as an ordinary text part. --raw prints\n" +
+			"the SSE frames and the session/run ids instead (the old output).",
+		Args: cobra.MaximumNArgs(1), RunE: func(_ *cobra.Command, args []string) error {
+			if err := lane.validate(); err != nil {
+				return err
+			}
+			stdin := e.in
+			if stdin == nil {
+				stdin = os.Stdin
+			}
+			args, err := readMessageText(stdin, args, file)
+			if err != nil {
+				return err
+			}
+			if len(args) == 0 && len(answerFlags) == 0 {
+				return fmt.Errorf("a message, --file or at least one --answer key=value is required")
+			}
+			if sessionID == "" && len(answerFlags) > 0 {
+				return fmt.Errorf("--session is required with --answer")
+			}
+			if sessionID != "" && lane.intent != "" {
+				return fmt.Errorf("--intent opens a new conversation; drop --session")
+			}
+			plane, c, err := resolveChatPlane(e, lane, token, origin)
+			if err != nil {
+				return err
+			}
+			frames := io.Discard
+			if raw {
+				frames = e.out
+			}
+			turn, sendErr := sendChatTurn(e.ctx(), e, c, plane, sessionID, lane.tier, args, answerFlags, frames)
+			if turn.SessionID == "" {
+				return sendErr
+			}
+			if raw {
+				_, _ = fmt.Fprintf(e.out, "session_id: %s\n", turn.SessionID)
+				if turn.RunID != "" {
+					_, _ = fmt.Fprintf(e.out, "run_id: %s\n", turn.RunID)
+				}
+				if turn.Tier != "" {
+					_, _ = fmt.Fprintf(e.out, "tier: %s\n", turn.Tier)
+				}
+				return sendErr
+			}
+			_, view, err := plane.settledView(e.ctx(), c, turn.SessionID)
+			if err != nil {
+				_, _ = fmt.Fprintf(e.err, "session_id: %s\n", turn.SessionID)
+				if sendErr != nil {
+					return sendErr
+				}
+				return err
+			}
+			if err := e.printView(plane, turn.SessionID, view, map[string]any{"run_id": turn.RunID, "tier": turn.Tier, "error": turn.Error}); err != nil {
+				return err
+			}
 			return sendErr
-		}
-		_, _ = fmt.Fprintf(e.out, "session_id: %s\n", turn.SessionID)
-		if turn.RunID != "" {
-			_, _ = fmt.Fprintf(e.out, "run_id: %s\n", turn.RunID)
-		}
-		if turn.Tier != "" {
-			_, _ = fmt.Fprintf(e.out, "tier: %s\n", turn.Tier)
-		}
-		return sendErr
-	}}
+		}}
 	cmd.Flags().StringVar(&token, "token", "", "embed chat token (default: RC_CHAT_TOKEN)")
 	cmd.Flags().StringVar(&origin, "origin", "", "embedding-page origin (default: token origin claim)")
 	cmd.Flags().StringVar(&sessionID, "session", "", "existing chat session ID (opens a new session when omitted)")
-	cmd.Flags().StringArrayVar(&answerFlags, "answer", nil, "answer the latest data question as key=value (repeat for multiple answers)")
+	cmd.Flags().StringArrayVar(&answerFlags, "answer", nil, "answer the open question set as key=value (repeat for multiple answers)")
+	cmd.Flags().StringVar(&file, "file", "", "read the message text from a file (- = stdin), e.g. pasted multi-line text; a positional message is prepended")
+	cmd.Flags().BoolVar(&raw, "raw", false, "print the SSE frames and the session/run ids instead of the session view")
 	lane.flags(cmd, true)
 	return cmd
 }
@@ -210,19 +245,21 @@ type chatPlane struct {
 
 func resolveChatPlane(e *env, lane chatLane, token, origin string) (chatPlane, *client.Client, error) {
 	p := chatPlane{lane: lane}
+	// The client first: it loads the checkout binding (brain project, tenant overlay, profile fallback)
+	// the scope below reads.
+	c, err := e.newClient()
+	if err != nil {
+		return p, nil, err
+	}
 	if lane.dashboard() {
 		p.project, p.tenant = e.scopeProject(), e.scopeTenant()
 		if p.project == "" {
 			return p, nil, fmt.Errorf("--lane needs a project: run inside a brain checkout or pass --project")
 		}
-	} else {
-		var err error
-		if p.token, p.origin, p.project, err = chatEmbedScope(e, token, origin); err != nil {
-			return p, nil, err
-		}
+	} else if p.token, p.origin, p.project, err = chatEmbedScope(e, token, origin); err != nil {
+		return p, nil, err
 	}
-	c, err := e.newClient()
-	return p, c, err
+	return p, c, nil
 }
 
 // chatTurnResult is one sent turn; also the `-o json` row of `chat replay`.
@@ -232,15 +269,15 @@ type chatTurnResult = render.ChatTurn
 // builds the turn's parts, streams the SSE frames to out and returns the handles. tier is the member's
 // pick (dashboard plane only; "" lets the host route). A returned SessionID with an error means the
 // session exists and the turn failed in-stream.
-func sendChatTurn(e *env, c *client.Client, p chatPlane, sessionID, tier string, args, answerFlags []string, out io.Writer) (chatTurnResult, error) {
+func sendChatTurn(ctx context.Context, e *env, c *client.Client, p chatPlane, sessionID, tier string, args, answerFlags []string, out io.Writer) (chatTurnResult, error) {
 	var err error
 	if sessionID == "" {
 		if p.lane.dashboard() {
 			open := p.lane
 			open.tier = tier
-			sessionID, err = open.open(e, c, p.project, p.tenant)
+			sessionID, err = open.open(ctx, c, p.project, p.tenant)
 		} else {
-			sessionID, err = c.ChatOpen(e.ctx(), p.project, p.origin, p.token)
+			sessionID, err = c.ChatOpen(ctx, p.project, p.origin, p.token)
 		}
 		if err != nil {
 			return chatTurnResult{}, err
@@ -248,9 +285,9 @@ func sendChatTurn(e *env, c *client.Client, p chatPlane, sessionID, tier string,
 	}
 	parts, err := chatTurnParts(args, answerFlags, func() (json.RawMessage, error) {
 		if p.lane.dashboard() {
-			return c.DashboardChatSession(e.ctx(), p.project, p.tenant, sessionID)
+			return c.DashboardChatSession(ctx, p.project, p.tenant, sessionID)
 		}
-		return c.ChatSession(e.ctx(), p.project, p.origin, p.token, sessionID)
+		return c.ChatSession(ctx, p.project, p.origin, p.token, sessionID)
 	})
 	if err != nil {
 		return chatTurnResult{}, err
@@ -258,9 +295,9 @@ func sendChatTurn(e *env, c *client.Client, p chatPlane, sessionID, tier string,
 	started := time.Now()
 	var turn client.ChatTurn
 	if p.lane.dashboard() {
-		turn, err = c.DashboardChatSend(e.ctx(), p.project, p.tenant, sessionID, randomMessageID(), tier, parts, out)
+		turn, err = c.DashboardChatSend(ctx, p.project, p.tenant, sessionID, randomMessageID(), tier, parts, out)
 	} else {
-		turn, err = c.ChatSend(e.ctx(), p.project, p.origin, p.token, sessionID, randomMessageID(), parts, out)
+		turn, err = c.ChatSend(ctx, p.project, p.origin, p.token, sessionID, randomMessageID(), parts, out)
 	}
 	res := chatTurnResult{SessionID: sessionID, RunID: turn.RunID, Tier: turn.Tier, Answer: turn.Answer, Secs: time.Since(started).Seconds()}
 	if err != nil {
@@ -320,43 +357,29 @@ func chatEmbedScope(e *env, token, origin string) (string, string, string, error
 }
 
 // chatSessionCmd re-reads a session the way the widget does on reopen: the persisted transcript with
-// every card hydrated to its current lifecycle state. Distinct from the live `send` stream — this is
-// the read-after-park path (PII resolved from the sealed session vault, not the live container).
+// every card hydrated to its current lifecycle state, rendered as the session view (-o json: the whole
+// document, `view` included). Distinct from the live `send` stream — this is the read-after-park path
+// (PII resolved from the sealed session vault, not the live container).
 func chatSessionCmd(e *env) *cobra.Command {
 	var token, origin string
 	var lane chatLane
-	cmd := &cobra.Command{Use: "session <id>", Short: "Print a session's persisted transcript as the widget would reopen it", Args: cobra.ExactArgs(1), RunE: func(_ *cobra.Command, args []string) error {
+	cmd := &cobra.Command{Use: "session <id>", Short: "Print what a conversation shows now: answer, open questions, cards and their moves (-o json: the transcript)", Args: cobra.ExactArgs(1), RunE: func(_ *cobra.Command, args []string) error {
 		if err := lane.validate(); err != nil {
 			return err
 		}
-		if lane.dashboard() {
-			c, err := e.newClient()
-			if err != nil {
-				return err
-			}
-			project := e.scopeProject()
-			if project == "" {
-				return fmt.Errorf("--lane needs a project: run inside a brain checkout or pass --project")
-			}
-			raw, err := c.DashboardChatSession(e.ctx(), project, e.scopeTenant(), strings.TrimSpace(args[0]))
-			if err != nil {
-				return err
-			}
+		plane, c, err := resolveChatPlane(e, lane, token, origin)
+		if err != nil {
+			return err
+		}
+		sessionID := strings.TrimSpace(args[0])
+		raw, view, err := plane.readSession(e.ctx(), c, sessionID)
+		if raw == nil {
+			return err
+		}
+		if e.jsonOut() || err != nil {
 			return e.renderJSONInline(raw)
 		}
-		token, origin, project, err := chatEmbedScope(e, token, origin)
-		if err != nil {
-			return err
-		}
-		c, err := e.newClient()
-		if err != nil {
-			return err
-		}
-		raw, err := c.ChatSession(e.ctx(), project, origin, token, strings.TrimSpace(args[0]))
-		if err != nil {
-			return err
-		}
-		return e.renderJSONInline(raw)
+		return e.printView(plane, sessionID, view, nil)
 	}}
 	cmd.Flags().StringVar(&token, "token", "", "embed chat token (default: RC_CHAT_TOKEN)")
 	cmd.Flags().StringVar(&origin, "origin", "", "embedding-page origin (default: token origin claim)")
@@ -417,7 +440,7 @@ type chatCardTarget struct {
 
 func (t *chatCardTarget) flags(cmd *cobra.Command) {
 	t.chatTarget.flags(cmd)
-	cmd.Flags().StringVar(&t.card, "card", "website-changes", "card route: website-changes, actions, memories, brain-changes, outbound-batches")
+	cmd.Flags().StringVar(&t.card, "card", "website-changes", "card route for the raw form (website-changes, actions, memories, brain-changes, …); decide reads it from the session view when omitted")
 }
 
 // fetch runs the plane's call and returns the card projection.
@@ -448,22 +471,115 @@ func cardIDArg(arg string) string {
 
 var cardFrameIDRE = regexp.MustCompile(`^[a-z]+_([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$`)
 
-// chatCardDecideCmd settles a chat card the way its widget button does (e.g. publish a website change).
+// chatCardDecideCmd settles a card the way its button does: the card and the move come from the session
+// view, so the caller needs no route, id field or outcome vocabulary. --card keeps the old raw form.
 func chatCardDecideCmd(e *env) *cobra.Command {
 	var t chatCardTarget
-	cmd := &cobra.Command{Use: "decide <session-id> <card-id> <outcome>", Short: "Settle a chat card (e.g. publish or decline a website change) and print its projection", Args: cobra.ExactArgs(3), RunE: func(_ *cobra.Command, args []string) error {
-		sessionID, cardID, outcome := strings.TrimSpace(args[0]), cardIDArg(args[1]), strings.TrimSpace(args[2])
-		raw, err := t.fetch(e, func(c *client.Client, project, origin, token string) (json.RawMessage, error) {
-			return c.ChatCardDecide(e.ctx(), project, origin, token, sessionID, t.card, cardID, outcome)
-		}, func(c *client.Client, project, tenant string) (json.RawMessage, error) {
-			return c.DashboardChatCardDecide(e.ctx(), project, tenant, sessionID, t.card, cardID, outcome)
-		})
-		if err != nil {
+	var wait bool
+	var text string
+	var timeout time.Duration
+	cmd := &cobra.Command{Use: "decide <session-id> <card> <move>", Short: "Press a card's button (a move from the session view); --wait follows the answer that comes back",
+		Long: "<card> is the ref the session view prints (e.g. brain-changes/<id>), its id or a unique id prefix;\n" +
+			"<move> is the move's outcome or label (accept, decline, confirm, publish…). --text fills the move's\n" +
+			"input (an edited memory text). --wait follows the continuation turn a decision starts (the action\n" +
+			"card's result answer) and waits out a busy card (a brain change saving until live or failed), then\n" +
+			"prints the view. Raw form: --card <route> posts {outcome} to that route without reading the view.",
+		Args: cobra.ExactArgs(3), RunE: func(cmd *cobra.Command, args []string) error {
+			sessionID, cardArg, want := strings.TrimSpace(args[0]), strings.TrimSpace(args[1]), strings.TrimSpace(args[2])
+			if cmd.Flags().Changed("card") {
+				raw, err := t.fetch(e, func(c *client.Client, project, origin, token string) (json.RawMessage, error) {
+					return c.ChatCardDecide(e.ctx(), project, origin, token, sessionID, t.card, cardIDArg(cardArg), want)
+				}, func(c *client.Client, project, tenant string) (json.RawMessage, error) {
+					return c.DashboardChatCardDecide(e.ctx(), project, tenant, sessionID, t.card, cardIDArg(cardArg), want)
+				})
+				if err != nil {
+					return err
+				}
+				return e.renderJSONInline(raw)
+			}
+			if err := t.lane.validate(); err != nil {
+				return err
+			}
+			plane, c, err := resolveChatPlane(e, t.lane, t.token, t.origin)
+			if err != nil {
+				return err
+			}
+			ctx, cancel := context.WithTimeout(e.ctx(), timeout)
+			defer cancel()
+			_, before, err := plane.readSession(ctx, c, sessionID)
+			if err != nil {
+				return err
+			}
+			card, err := findCard(before, cardArg)
+			if err != nil {
+				return err
+			}
+			move, err := findMove(card, want)
+			if err != nil && !card.Open {
+				// Already decided (a retry after a dropped connection, or someone on the page). Repeating the
+				// decision is idempotent on the host and (re)ensures a continuation that was deferred behind
+				// another turn, so with --wait re-post it to the card's decision route and follow what it names.
+				view := before
+				if wait {
+					retry := client.ChatViewMove{Outcome: want, Method: "POST", Target: card.Ref + "/decision", Body: map[string]any{"outcome": want}}
+					// Settle first (a running turn is what defers a continuation), then re-post and follow.
+					if _, _, err = plane.settledView(ctx, c, sessionID); err != nil {
+						return err
+					}
+					plane.recoverContinuation(ctx, c, sessionID, retry, retry.Body)
+					if _, view, err = plane.settledView(ctx, c, sessionID); err != nil {
+						return err
+					}
+				}
+				if after, ferr := findCard(view, card.Ref); ferr == nil {
+					card = after
+				}
+				if !e.jsonOut() {
+					_, _ = fmt.Fprintf(e.out, "%s was already decided: card is %s\n\n", card.Ref, card.State)
+				}
+				return e.printView(plane, sessionID, view, nil)
+			}
+			if err != nil {
+				return err
+			}
+			body := map[string]any{}
+			for k, v := range move.Body {
+				body[k] = v
+			}
+			if text != "" {
+				if move.Input == nil {
+					return fmt.Errorf("move %s takes no --text", move.Outcome)
+				}
+				body[move.Input.Field] = text
+			}
+			res, _, view, err := decideMove(ctx, plane, c, sessionID, before, card, move, body, wait)
+			if err != nil && res.Decision == nil {
+				return err
+			}
+			if e.jsonOut() {
+				if perr := e.printView(plane, sessionID, view, map[string]any{"decision": res}); perr != nil {
+					return perr
+				}
+				return err
+			}
+			after := card
+			if c2, ferr := findCard(view, card.Ref); ferr == nil {
+				after = c2
+			}
+			_, _ = fmt.Fprintf(e.out, "decided %s → %s: card is %s\n", card.Ref, move.Outcome, after.State)
+			if res.Continuation != "" {
+				_, _ = fmt.Fprintf(e.out, "continuation run: %s\n", res.Continuation)
+			}
+			_, _ = fmt.Fprintln(e.out)
+			if perr := e.printView(plane, sessionID, view, nil); perr != nil {
+				return perr
+			}
 			return err
-		}
-		return e.renderJSONInline(raw)
-	}}
+		}}
 	t.flags(cmd)
+	cmd.Flags().BoolVar(&wait, "wait", false, "follow the continuation turn and wait until no card is busy, then print the view")
+	cmd.Flags().StringVar(&text, "text", "", "the move's input field (e.g. the memory text as you want it saved)")
+	cmd.Flags().DurationVar(&timeout, "timeout", 20*time.Minute, "give up (non-zero exit) after this long")
 	return cmd
 }
 

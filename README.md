@@ -203,12 +203,25 @@ whole as `.blocked_turn`.
 **Depth (Quick/Deeper).** Each chat turn is routed to `standard` or `pro`. `rp run trace` (both modes),
 `rp run events` and `rp run debug` print it as `depth: pro (switched from standard; router: substantial
 p=0.01)`; `--brief -o json` keeps it as `.depth`; `rp run sessions` adds a TIER column (`*` = member's
-pick) once the server serves it. `rp project chat send` prints `tier:` after `run_id:`. To check routing
-over a whole conversation, replay a script (one message per line, `#` skipped, `---` = new session):
+pick) once the server serves it. `rp project chat replay` prints the tier per step and every switch.
+
+**Driving a chat like a person (coding agents).** `send` waits for the turn and prints the session view:
+the answer, the open question set and every card with its content (a brain change's diff, an action's
+parameters) plus the exact `decide` command per move. The server owns the vocabulary (card kinds, moves,
+targets); `rp` renders it and posts the move back.
 
 ```bash
-rp project chat replay convo.txt --lane data --tier standard   # #, tier, secs, run_id, answer head
+rp project chat send --lane setup --project p --tier pro "use this instead:" --file facts.md   # --file - = stdin
+rp project chat session <sid> --lane setup --project p           # what the page shows now; -o json = transcript + view
+rp project chat decide <sid> brain-changes/<id> accept --lane setup --project p --wait   # follows the result
+rp project chat send --lane data --project p --session <sid> --answer area=billing
+rp project chat replay --lane setup --project p --allow-decide scenario.replay   # send/answer/decide/expect steps
 ```
+
+`decide --wait` follows the continuation turn an action decision starts and waits until no card is busy (a
+brain change `live` or `failed`). Scenario format: `rp project chat replay --help`; a file with `decide:`
+steps needs `--allow-decide`, and an explicit `--project` on production. `send --raw` prints the SSE
+frames. Local dev box: `echo <seeded bearer> | REPLYPEN_BASE_URL=http://localhost:<port> rp auth login --with-token`.
 
 (`rp run session <share-link>` is a different thing: the account-less dump of a conversation someone
 shared with you — see below.)
@@ -604,16 +617,16 @@ help using `go test ./internal/cli -update`.
 | `rp project chat attachment` | Download one file of your own conversation (e.g. a review screenshot) |
 | `rp project chat brief` | Print the secret-free chat implementation brief |
 | `rp project chat card` | Print a chat card's current projection (--wait polls until it settles) |
-| `rp project chat decide` | Settle a chat card (e.g. publish or decline a website change) and print its projection |
+| `rp project chat decide` | Press a card's button (a move from the session view); --wait follows the answer that comes back |
 | `rp project chat doctor` | Diagnose embedded-chat configuration and recent rejects |
 | `rp project chat follow` | Stream a still-running turn (e.g. a card's review_run_id) like send |
 | `rp project chat get` | Show current values (value / effective / default) |
-| `rp project chat replay` | Replay a file of user messages as one chat session and tabulate tier, time and answer per turn |
+| `rp project chat replay` | Run a chat scenario file (send, answer, decide, expect) and tabulate each step |
 | `rp project chat secret reveal` | Reveal the chat signing secret (printed once) |
 | `rp project chat secret rotate` | Rotate the chat signing secret (printed once) |
 | `rp project chat secret` | Manage the dedicated chat signing secret |
-| `rp project chat send` | Send one chat turn and print its SSE frames and session + run IDs |
-| `rp project chat session` | Print a session's persisted transcript as the widget would reopen it |
+| `rp project chat send` | Send one chat turn, then print what the person now sees: the answer, open questions, cards and the command per move |
+| `rp project chat session` | Print what a conversation shows now: answer, open questions, cards and their moves (-o json: the transcript) |
 | `rp project chat set` | Change values (sparse, validate-then-apply server-side) |
 | `rp project chat token` | Mint a five-minute server chat token |
 | `rp project chat` | Configure, diagnose, and smoke-test embedded chat |
