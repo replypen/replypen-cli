@@ -3814,7 +3814,7 @@ Flags:
       --file string          read the message text from a file (- = stdin), e.g. pasted multi-line text; a positional message is prepended
       --integration string   connector key for --intent integration_setup (e.g. clickup)
       --intent string        seed the new --lane setup conversation like chat/new?intent=…: integration_setup, action_create, action_modify
-      --lane string          dashboard lane over the OAuth login instead of an embed token: setup (Set up & improve) or data (Ask your data)
+      --lane string          dashboard conversation over the OAuth login instead of an embed token: setup (Ask ReplyPen) or data (staff data chat)
       --origin string        embedding-page origin (default: token origin claim)
       --raw                  print the SSE frames and the session/run ids instead of the session view
       --session string       existing chat session ID (opens a new session when omitted)
@@ -3853,7 +3853,7 @@ Flags:
       --allow-decide         let decide: steps press card buttons (they change real state: a brain commit, an action run)
       --integration string   connector key for --intent integration_setup (e.g. clickup)
       --intent string        seed the new --lane setup conversation like chat/new?intent=…: integration_setup, action_create, action_modify
-      --lane string          dashboard lane over the OAuth login instead of an embed token: setup (Set up & improve) or data (Ask your data)
+      --lane string          dashboard conversation over the OAuth login instead of an embed token: setup (Ask ReplyPen) or data (staff data chat)
       --origin string        embedding-page origin (default: token origin claim)
       --session string       continue this existing session (until the first ---)
       --tier string          session tier for a new --lane conversation: standard (Quick) or pro (Deeper)
@@ -3877,7 +3877,7 @@ Usage:
   rp project chat session <id> [flags]
 
 Flags:
-      --lane string     dashboard lane over the OAuth login instead of an embed token: setup (Set up & improve) or data (Ask your data)
+      --lane string     dashboard conversation over the OAuth login instead of an embed token: setup (Ask ReplyPen) or data (staff data chat)
       --origin string   embedding-page origin (default: token origin claim)
       --token string    embed chat token (default: RC_CHAT_TOKEN)
 
@@ -3903,7 +3903,7 @@ Usage:
 
 Flags:
       --card string        card route for the raw form (website-changes, actions, memories, brain-changes, …); decide reads it from the session view when omitted (default "website-changes")
-      --lane string        dashboard lane over the OAuth login instead of an embed token: setup (Set up & improve) or data (Ask your data)
+      --lane string        dashboard conversation over the OAuth login instead of an embed token: setup (Ask ReplyPen) or data (staff data chat)
       --origin string      embedding-page origin (default: token origin claim)
       --text string        the move's input field (e.g. the memory text as you want it saved)
       --timeout duration   give up (non-zero exit) after this long (default 20m0s)
@@ -3928,7 +3928,7 @@ Usage:
 
 Flags:
       --card string        card route for the raw form (website-changes, actions, memories, brain-changes, …); decide reads it from the session view when omitted (default "website-changes")
-      --lane string        dashboard lane over the OAuth login instead of an embed token: setup (Set up & improve) or data (Ask your data)
+      --lane string        dashboard conversation over the OAuth login instead of an embed token: setup (Ask ReplyPen) or data (staff data chat)
       --origin string      embedding-page origin (default: token origin claim)
       --timeout duration   with --wait: give up (non-zero exit) after this long (default 20m0s)
       --token string       embed chat token (default: RC_CHAT_TOKEN)
@@ -3951,7 +3951,7 @@ Usage:
   rp project chat follow <session-id> <run-id> [flags]
 
 Flags:
-      --lane string     dashboard lane over the OAuth login instead of an embed token: setup (Set up & improve) or data (Ask your data)
+      --lane string     dashboard conversation over the OAuth login instead of an embed token: setup (Ask ReplyPen) or data (staff data chat)
       --origin string   embedding-page origin (default: token origin claim)
       --token string    embed chat token (default: RC_CHAT_TOKEN)
 
@@ -3973,7 +3973,7 @@ Usage:
 
 Flags:
       --file string     write the file here (default ./<attachment-id>)
-      --lane string     dashboard lane over the OAuth login instead of an embed token: setup (Set up & improve) or data (Ask your data)
+      --lane string     dashboard conversation over the OAuth login instead of an embed token: setup (Ask ReplyPen) or data (staff data chat)
       --origin string   embedding-page origin (default: token origin claim)
       --token string    embed chat token (default: RC_CHAT_TOKEN)
 

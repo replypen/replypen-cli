@@ -111,13 +111,13 @@ func chatTokenCmd(e *env) *cobra.Command {
 
 // chatLane is the --lane selector shared by `send` and `session`: "" keeps the embed plane (an embed
 // token + origin), "setup"/"data" switch to the member dashboard plane over the OAuth bearer — the
-// same conversation lists a logged-in member sees under "Set up & improve" / "Ask your data".
+// same conversation list a logged-in member sees in Ask ReplyPen.
 type chatLane struct {
 	lane, intent, integration, action, tier string
 }
 
 func (l *chatLane) flags(cmd *cobra.Command, withOpen bool) {
-	cmd.Flags().StringVar(&l.lane, "lane", "", "dashboard lane over the OAuth login instead of an embed token: setup (Set up & improve) or data (Ask your data)")
+	cmd.Flags().StringVar(&l.lane, "lane", "", "dashboard conversation over the OAuth login instead of an embed token: setup (Ask ReplyPen) or data (staff data chat)")
 	if withOpen {
 		cmd.Flags().StringVar(&l.intent, "intent", "", "seed the new --lane setup conversation like chat/new?intent=…: integration_setup, action_create, action_modify")
 		cmd.Flags().StringVar(&l.integration, "integration", "", "connector key for --intent integration_setup (e.g. clickup)")
