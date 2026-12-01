@@ -865,7 +865,7 @@ A question replaces that turn's message ("what if they had asked it like this").
 needs on that run (project admin, or the developer who created it); `--principal-*`, `--file`,
 `--scenario`, `--from`, `--subject` and `--session` are refused. `rp run show` / `run debug` print
 `Replay of: <run id>`. Errors: 404 `UNKNOWN_RUN` (not visible), 403 `FORBIDDEN` (no full-trace grant),
-409 `NOT_REPLAYABLE` (not a chat turn, a "Set up & improve" turn, or its input/conversation expired).
+409 `NOT_REPLAYABLE` (not a chat turn, an Ask ReplyPen (setup) turn, or its input/conversation expired).
 
 `rp ask` defaults to `--scenario email`: it sends an explicit `scenario=email` to the Prompt API and
 wraps the prompt as one synthetic inbound message from `--from` with `--subject` (or a compact prompt

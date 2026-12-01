@@ -226,7 +226,7 @@ func (c *Client) DashboardChatOpen(ctx context.Context, project, tenant, flavor,
 	return c.dashboardChatOpen(ctx, sendSpec{method: http.MethodPost, path: dashboardChatPath(project, tenant, "/session"), body: body})
 }
 
-// DashboardChatOpenIntent opens a seeded "Set up & improve" conversation (chat/new?intent=… without the
+// DashboardChatOpenIntent opens a seeded Ask ReplyPen conversation (chat/new?intent=… without the
 // browser): intent names the catalog entry, params its own validated inputs (integration=<key>,
 // action=<slug>).
 func (c *Client) DashboardChatOpenIntent(ctx context.Context, project, tenant, intent string, params url.Values) (string, error) {
