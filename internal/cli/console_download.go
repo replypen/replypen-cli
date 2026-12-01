@@ -25,7 +25,7 @@ var sandboxFileRoots = []string{"/tmp/", "/home/agent/"}
 func newConsoleFileCmd(e *env) *cobra.Command {
 	cmd := &cobra.Command{Use: "file", Short: "Transfer files from a guarded workspace console"}
 	var out string
-	var principalKind, principalID string
+	var ident consoleIdentityFlags
 	get := &cobra.Command{
 		Use:     "get <sandbox-path> [local-path]",
 		Aliases: []string{"download"},
@@ -61,7 +61,7 @@ func newConsoleFileCmd(e *env) *cobra.Command {
 					return fmt.Errorf("%s already exists; pass a local path explicitly to overwrite a file", local)
 				}
 			}
-			principal, err := principalFromFlags(principalKind, principalID, "", "")
+			bind, err := ident.binding()
 			if err != nil {
 				return err
 			}
@@ -69,7 +69,7 @@ func newConsoleFileCmd(e *env) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			d := sandboxDownload{e: e, c: c, principal: principal}
+			d := sandboxDownload{e: e, c: c, bind: bind}
 			if underSandboxFileRoots(remote) && !strings.HasSuffix(remote, "/") {
 				err := d.getFile(remote, local)
 				var apiErr *client.APIError
@@ -82,7 +82,7 @@ func newConsoleFileCmd(e *env) *cobra.Command {
 		},
 	}
 	get.Flags().StringVar(&out, "out", "", "local destination path, or - for stdout (same as the local-path argument)")
-	addConsolePrincipalFlags(get, &principalKind, &principalID)
+	addConsoleIdentityFlags(get, &ident)
 	cmd.AddCommand(get)
 	return cmd
 }
@@ -98,20 +98,20 @@ func underSandboxFileRoots(p string) bool {
 }
 
 type sandboxDownload struct {
-	e         *env
-	c         *client.Client
-	principal *client.Principal
+	e    *env
+	c    *client.Client
+	bind client.ConsoleBinding
 }
 
 func (d sandboxDownload) getFile(remote, local string) error {
 	if local == "-" {
-		return d.c.FileGet(d.e.ctx(), remote, d.e.scopeProject(), d.e.scopeTenant(), d.principal, d.e.out)
+		return d.c.FileGet(d.e.ctx(), remote, d.e.scopeProject(), d.e.scopeTenant(), d.bind, d.e.out)
 	}
 	target, err := openOutputTarget(d.e, local, "", "binary")
 	if err != nil {
 		return err
 	}
-	if err := d.c.FileGet(d.e.ctx(), remote, d.e.scopeProject(), d.e.scopeTenant(), d.principal, target.Writer()); err != nil {
+	if err := d.c.FileGet(d.e.ctx(), remote, d.e.scopeProject(), d.e.scopeTenant(), d.bind, target.Writer()); err != nil {
 		target.abort()
 		return err
 	}
@@ -161,7 +161,7 @@ func (d sandboxDownload) staged(remote, local string) error {
 }
 
 func (d sandboxDownload) bash(command string) (*client.BashRunResponse, error) {
-	resp, _, err := d.c.BashRun(d.e.ctx(), client.BashRunRequest{Command: command, Principal: d.principal}, d.e.scopeProject(), d.e.scopeTenant())
+	resp, _, err := d.c.BashRun(d.e.ctx(), client.BashRunRequest{Command: command, Principal: d.bind.Principal, ChatToken: d.bind.ChatToken}, d.e.scopeProject(), d.e.scopeTenant())
 	return resp, err
 }
 
@@ -189,7 +189,7 @@ func (d sandboxDownload) getDir(tarball, remote, local string) error {
 		_ = pr.CloseWithError(err)
 		done <- err
 	}()
-	getErr := d.c.FileGet(d.e.ctx(), tarball, d.e.scopeProject(), d.e.scopeTenant(), d.principal, pw)
+	getErr := d.c.FileGet(d.e.ctx(), tarball, d.e.scopeProject(), d.e.scopeTenant(), d.bind, pw)
 	_ = pw.CloseWithError(getErr)
 	if err := <-done; getErr == nil && err != nil {
 		getErr = fmt.Errorf("unpack %s: %w", remote, err)
@@ -286,23 +286,23 @@ func extractTarGz(r io.Reader, dst string) (extractStats, error) {
 
 // stdoutTruncationHint is the copy-pasteable next step for a truncated bash run: the exact command that
 // downloads the full stdout the host kept, or (older host) how to redirect and download.
-func stdoutTruncationHint(e *env, r *client.BashRunResponse) string {
+func stdoutTruncationHint(e *env, r *client.BashRunResponse, bind client.ConsoleBinding) string {
 	if !r.StdoutTruncated {
 		return ""
 	}
 	if r.StdoutPath == "" {
 		return fmt.Sprintf("[stdout truncated at %s. To get all of it, redirect in the sandbox and download: "+
 			"rp dev console bash run '<command> > /tmp/out.txt'%s && rp dev console file get /tmp/out.txt ./out.txt%s]",
-			humanBytes(int64(len(r.Stdout))), consoleScopeFlags(e, r), consoleScopeFlags(e, r))
+			humanBytes(int64(len(r.Stdout))), consoleScopeFlags(e, r, bind), consoleScopeFlags(e, r, bind))
 	}
 	local := "./" + path.Base(r.StdoutPath)
 	return fmt.Sprintf("[stdout truncated at %s of %s. Full stdout: rp dev console file get %s %s%s "+
 		"(within ~2 min: the sandbox is wiped once the console session idles out)]",
-		humanBytes(int64(len(r.Stdout))), humanBytes(r.StdoutBytes), r.StdoutPath, local, consoleScopeFlags(e, r))
+		humanBytes(int64(len(r.Stdout))), humanBytes(r.StdoutBytes), r.StdoutPath, local, consoleScopeFlags(e, r, bind))
 }
 
 // consoleScopeFlags reproduces the scope that answered, so a follow-up lands in the same warm session.
-func consoleScopeFlags(e *env, r *client.BashRunResponse) string {
+func consoleScopeFlags(e *env, r *client.BashRunResponse, bind client.ConsoleBinding) string {
 	var b strings.Builder
 	if e.profile != "" {
 		b.WriteString(" --profile " + shellQuote(e.profile))
@@ -313,7 +313,12 @@ func consoleScopeFlags(e *env, r *client.BashRunResponse) string {
 	if r.Tenant != "" {
 		b.WriteString(" --tenant " + shellQuote(r.Tenant))
 	}
-	if r.Principal != nil {
+	if bind.ChatToken != "" {
+		// Never echo the token itself: point at where it lives.
+		if os.Getenv(consoleChatTokenEnv) == "" {
+			b.WriteString(` --chat-token "<the same chat token>"`)
+		}
+	} else if r.Principal != nil {
 		b.WriteString(" --principal-kind " + shellQuote(r.Principal.Kind) + " --principal-id " + shellQuote(r.Principal.ExternalID))
 	}
 	return b.String()

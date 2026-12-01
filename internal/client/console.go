@@ -31,9 +31,10 @@ func (c *Client) DBList(ctx context.Context, project, tenant string) (*DBListRes
 	return fetchBoth[DBListResponse](ctx, c, http.MethodGet, "/api/v1/console/db"+consoleScope(project, tenant), nil)
 }
 
-// DBSchema fetches the schema. The optional principal travels as query params (a GET has no body); when
-// bound, the response carries the echoed principal plus the tables that identity may not see.
-func (c *Client) DBSchema(ctx context.Context, db, table, project, tenant string, principal *Principal) (*DBSchemaResponse, json.RawMessage, error) {
+// DBSchema fetches the schema. A bound principal travels as query params (a GET has no body), a chat token
+// as a header; when bound, the response carries the echoed principal plus the tables it may not see.
+func (c *Client) DBSchema(ctx context.Context, db, table, project, tenant string, bind ConsoleBinding) (*DBSchemaResponse, json.RawMessage, error) {
+	principal := bind.Principal
 	q := url.Values{}
 	if project != "" {
 		q.Set("project", project)
@@ -52,7 +53,18 @@ func (c *Client) DBSchema(ctx context.Context, db, table, project, tenant string
 	if enc := q.Encode(); enc != "" {
 		path += "?" + enc
 	}
-	return fetchBoth[DBSchemaResponse](ctx, c, http.MethodGet, path, nil)
+	raw, err := c.fetch(ctx, sendSpec{method: http.MethodGet, path: path, headers: bind.headers()})
+	if err != nil {
+		return nil, nil, err
+	}
+	var out DBSchemaResponse
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, nil, fmt.Errorf("decode response: %w", err)
+	}
+	if bind.bound() && out.Principal == nil {
+		return nil, nil, ErrBindingIgnored
+	}
+	return &out, raw, nil
 }
 
 func (c *Client) DBQuery(ctx context.Context, db string, req DBQueryRequest, project, tenant string) (*DBQueryResponse, error) {
@@ -186,8 +198,9 @@ func (c *Client) BashRun(ctx context.Context, req BashRunRequest, project, tenan
 	return fetchBoth[BashRunResponse](ctx, c, http.MethodPost, "/api/v1/console/bash/run"+consoleScope(project, tenant), req)
 }
 
-// FileGet streams one sandbox file. principal selects the warm session a principal-bound bash run used.
-func (c *Client) FileGet(ctx context.Context, remote, project, tenant string, principal *Principal, w io.Writer) error {
+// FileGet streams one sandbox file. bind selects the warm session a bound bash run used.
+func (c *Client) FileGet(ctx context.Context, remote, project, tenant string, bind ConsoleBinding, w io.Writer) error {
+	principal := bind.Principal
 	q := url.Values{}
 	q.Set("path", remote)
 	if project != "" {
@@ -200,7 +213,15 @@ func (c *Client) FileGet(ctx context.Context, remote, project, tenant string, pr
 		q.Set("principal_kind", principal.Kind)
 		q.Set("principal_id", principal.ExternalID)
 	}
-	return c.Download(ctx, "/api/v1/console/file?"+q.Encode(), w)
+	resp, err := c.openStream(ctx, sendSpec{method: http.MethodGet, path: "/api/v1/console/file?" + q.Encode(), accept: "application/octet-stream", headers: bind.headers()})
+	if err != nil {
+		return err
+	}
+	if bind.bound() && resp.Header.Get(consoleBoundHeader) == "" {
+		_ = resp.Body.Close()
+		return ErrBindingIgnored
+	}
+	return copyResponse(resp, w)
 }
 
 func (c *Client) ActionList(ctx context.Context, project, tenant string) (*ActionListResponse, json.RawMessage, error) {

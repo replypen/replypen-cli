@@ -948,7 +948,7 @@ printf 'SELECT id, amount FROM invoices WHERE state = @state' |
 #### Binding a console call to a principal
 
 By default a console primitive sees what your login sees. `--principal-kind <kind> --principal-id
-<external-id>` (both or neither, on `bash run`, `database query` and `database schema`) binds the call to
+<external-id>` (both or neither, on `bash run`, `database query`, `database schema` and `file get`) binds the call to
 an end user instead, so the workspace/query sees exactly the rows a real run for that identity would see.
 The response echoes the bound `principal` and lists `hidden_tables` — tables that identity may not read,
 which is why an empty result can mean "hidden", not "absent". Both are printed above the result and ride
@@ -958,6 +958,19 @@ through `-o json`. Older hosts that do not know the field are unaffected: an unb
 ```bash
 rp dev console database query prod 'select id from invoices' \
   --principal-kind kampadmin_admin --principal-id 3f1c…-…-…
+```
+
+`--chat-token <jwt>` (or `$RP_CHAT_TOKEN`, used only when no `--principal-*` is given, so the token never
+sits in argv) runs the call **as that end user's chat turn**: the embed chat token's principal, the
+project's credential fence, and the credentials the app minted into the token (brokered app-session
+routes, e.g. ProBackup's `probackup_app`). Same commands plus `file get`; exclusive with `--principal-*`;
+refused with `--write`. On `schema`/`file get` it travels as a header, never in the URL. The host burns the
+token for chat on first use (repeat console calls with the same token keep working until it expires), and
+bound output comes back redacted.
+
+```bash
+export RP_CHAT_TOKEN=…   # minted by the product for this customer
+rp --project pro-backup dev console bash run 'python /brain/skills/account-chat/scripts/chat_denials.py'
 ```
 
 `rp dev console paths [--tenants a,b|all] <path>...|-` reports `dir`/`file`/`missing` for absolute

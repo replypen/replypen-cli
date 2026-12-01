@@ -314,6 +314,9 @@ brains only gitignore the legacy `/.rootcause/`.
   the wire** — an unbound call must send the exact legacy body/query an older host accepts. When the server
   echoes a principal it also returns `hidden_tables`; both are rendered above the result, since an empty
   answer that is really "hidden from this identity" must never read as "no such data".
+  `--chat-token` / `$RP_CHAT_TOKEN` (`consoleIdentityFlags.binding`) is the other binding: exclusive with the
+  pair, the env var applies only when no pair is given, POST bodies carry `chat_token`, GET lanes the
+  `X-ReplyPen-Chat-Token` header (never a URL), and hints never print the token.
 - **`rp dev console database query --write --dry-run`** runs with **identical authorization** to a commit
   and rolls back — a safety net, not a lesser privilege. Rollback doesn't undo sequence bumps or volatile
   side effects, and rehearsal + commit are two executions, so re-check the row count.

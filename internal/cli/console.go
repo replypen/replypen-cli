@@ -3,6 +3,8 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
+	"os"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -64,13 +66,14 @@ func newConsoleDatabaseCmd(e *env) *cobra.Command {
 }
 
 func newDBSchemaCmd(e *env) *cobra.Command {
-	var table, principalKind, principalID string
+	var table string
+	var ident consoleIdentityFlags
 	cmd := &cobra.Command{
 		Use:   "schema <db>",
 		Short: "Fetch database schema, optionally one table",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
-			principal, err := principalFromFlags(principalKind, principalID, "", "")
+			bind, err := ident.binding()
 			if err != nil {
 				return err
 			}
@@ -78,7 +81,7 @@ func newDBSchemaCmd(e *env) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			resp, raw, err := c.DBSchema(e.ctx(), args[0], table, e.scopeProject(), e.scopeTenant(), principal)
+			resp, raw, err := c.DBSchema(e.ctx(), args[0], table, e.scopeProject(), e.scopeTenant(), bind)
 			if err != nil {
 				return err
 			}
@@ -90,7 +93,7 @@ func newDBSchemaCmd(e *env) *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&table, "table", "", "limit schema to one table name")
-	addConsolePrincipalFlags(cmd, &principalKind, &principalID)
+	addConsoleIdentityFlags(cmd, &ident)
 	return cmd
 }
 
@@ -104,7 +107,7 @@ func newDBQueryCmd(e *env) *cobra.Command {
 	var format string
 	var out string
 	var paramValues []string
-	var principalKind, principalID string
+	var ident consoleIdentityFlags
 	cmd := &cobra.Command{
 		Use:   "query <db> <sql|->",
 		Short: "Run a guarded production database query",
@@ -122,9 +125,12 @@ func newDBQueryCmd(e *env) *cobra.Command {
 			if limit > maxAllPageRows {
 				return fmt.Errorf("--limit cannot exceed %d", maxAllPageRows)
 			}
-			principal, err := principalFromFlags(principalKind, principalID, "", "")
+			bind, err := ident.binding()
 			if err != nil {
 				return err
+			}
+			if write && (bind.Principal != nil || bind.ChatToken != "") {
+				return fmt.Errorf("--write runs project-level; it cannot be bound to a principal or chat token")
 			}
 			sql, err := consoleInput(e, args[1])
 			if err != nil {
@@ -138,7 +144,7 @@ func newDBQueryCmd(e *env) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			req := client.DBQueryRequest{SQL: sql, Params: params, Limit: limit, All: all, Write: write, DryRun: dryRun, Principal: principal}
+			req := client.DBQueryRequest{SQL: sql, Params: params, Limit: limit, All: all, Write: write, DryRun: dryRun, Principal: bind.Principal, ChatToken: bind.ChatToken}
 			if all {
 				if format == "" {
 					format = "json"
@@ -205,7 +211,7 @@ func newDBQueryCmd(e *env) *cobra.Command {
 	cmd.Flags().StringVar(&format, "format", "", "query data format: json|ndjson|csv|tsv")
 	cmd.Flags().StringVar(&out, "out", "", "write data to PATH; - writes stdout; auto writes a unique .replypen/output artifact")
 	cmd.Flags().StringArrayVar(&paramValues, "param", nil, "bind @k in SQL as text using k=v (repeatable)")
-	addConsolePrincipalFlags(cmd, &principalKind, &principalID)
+	addConsoleIdentityFlags(cmd, &ident)
 	return cmd
 }
 
@@ -292,13 +298,13 @@ func newBashCmd(e *env) *cobra.Command {
 	})
 	var timeout int
 	var out string
-	var principalKind, principalID string
+	var ident consoleIdentityFlags
 	runCmd := &cobra.Command{
 		Use:   "run [--timeout N] <command|->",
 		Short: "Run one command in the guarded workspace console",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
-			principal, err := principalFromFlags(principalKind, principalID, "", "")
+			bind, err := ident.binding()
 			if err != nil {
 				return err
 			}
@@ -310,11 +316,11 @@ func newBashCmd(e *env) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			resp, raw, err := c.BashRun(e.ctx(), client.BashRunRequest{Command: command, TimeoutS: timeout, Principal: principal}, e.scopeProject(), e.scopeTenant())
+			resp, raw, err := c.BashRun(e.ctx(), client.BashRunRequest{Command: command, TimeoutS: timeout, Principal: bind.Principal, ChatToken: bind.ChatToken}, e.scopeProject(), e.scopeTenant())
 			if err != nil {
 				return err
 			}
-			hint := stdoutTruncationHint(e, resp)
+			hint := stdoutTruncationHint(e, resp, bind)
 			if out == "" {
 				if e.jsonOut() {
 					if err := e.renderJSONHinted(bashRunLabel(resp), raw, hint); err != nil {
@@ -348,7 +354,7 @@ func newBashCmd(e *env) *cobra.Command {
 				case e.jsonOut():
 					_, werr = target.Writer().Write(append(raw, '\n'))
 				case resp.StdoutTruncated && resp.StdoutPath != "":
-					werr = c.FileGet(e.ctx(), resp.StdoutPath, e.scopeProject(), e.scopeTenant(), principal, target.Writer())
+					werr = c.FileGet(e.ctx(), resp.StdoutPath, e.scopeProject(), e.scopeTenant(), bind, target.Writer())
 					fullFetched = werr == nil
 				default:
 					_, werr = target.Writer().Write([]byte(resp.Stdout))
@@ -378,18 +384,54 @@ func newBashCmd(e *env) *cobra.Command {
 	}
 	runCmd.Flags().IntVar(&timeout, "timeout", 0, "per-command timeout in seconds")
 	runCmd.Flags().StringVar(&out, "out", "", "write command data to PATH; - writes stdout; auto writes a unique .replypen/output artifact")
-	addConsolePrincipalFlags(runCmd, &principalKind, &principalID)
+	addConsoleIdentityFlags(runCmd, &ident)
 	cmd.AddCommand(runCmd)
 	return cmd
 }
 
-// addConsolePrincipalFlags registers the console's principal pair. The console defaults to the login's own
-// (unscoped) view; binding a principal makes the primitive see exactly what that end user's run would see —
-// scoped rows, and tables the identity may not read reported back as hidden_tables. Validated by
-// principalFromFlags, the same pair rule as `rp ask` (asserted_by/assurance are run-only refinements).
-func addConsolePrincipalFlags(cmd *cobra.Command, kind, id *string) {
-	cmd.Flags().StringVar(kind, "principal-kind", "", "bind the call to a principal kind (e.g. kampadmin_admin); requires --principal-id")
-	cmd.Flags().StringVar(id, "principal-id", "", "principal external id (the asserted identity); requires --principal-kind")
+// consoleChatTokenEnv supplies --chat-token when the flag is absent, so the token need not sit in argv.
+const consoleChatTokenEnv = "RP_CHAT_TOKEN"
+
+// consoleIdentityFlags are who a console call runs as. The console defaults to the login's own (unscoped)
+// view; --principal-* binds an end user's projection (scoped rows, hidden_tables, the credential fence);
+// --chat-token runs as that user's chat turn exactly, including the credentials the app minted into the
+// token. Validated by binding().
+type consoleIdentityFlags struct {
+	kind, id, chatToken string
+	cmd                 *cobra.Command
+}
+
+func addConsoleIdentityFlags(cmd *cobra.Command, f *consoleIdentityFlags) {
+	f.cmd = cmd
+	cmd.Flags().StringVar(&f.kind, "principal-kind", "", "bind the call to a principal kind (e.g. kampadmin_admin); requires --principal-id")
+	cmd.Flags().StringVar(&f.id, "principal-id", "", "principal external id (the asserted identity); requires --principal-kind")
+	cmd.Flags().StringVar(&f.chatToken, "chat-token", "", "run as the end user an embed chat token names, like their chat turn (default $"+consoleChatTokenEnv+" when no --principal-*)")
+}
+
+// binding applies the pair rule of `rp ask` to --principal-*, and keeps --chat-token exclusive with it.
+// $RP_CHAT_TOKEN fills in only when neither is given, so an exported token never collides with an
+// explicit principal.
+func (f consoleIdentityFlags) binding() (client.ConsoleBinding, error) {
+	principal, err := principalFromFlags(f.kind, f.id, "", "")
+	if err != nil {
+		return client.ConsoleBinding{}, err
+	}
+	token := strings.TrimSpace(f.chatToken)
+	// A blank token is a failed mint (e.g. --chat-token "$EMPTY"), never a request for the login's own view.
+	if token == "" && f.cmd != nil && f.cmd.Flags().Changed("chat-token") {
+		return client.ConsoleBinding{}, fmt.Errorf("--chat-token is empty")
+	}
+	if principal != nil && token != "" {
+		return client.ConsoleBinding{}, fmt.Errorf("--chat-token and --principal-kind/--principal-id are mutually exclusive: the token names its own principal")
+	}
+	if principal == nil && token == "" {
+		if raw, set := os.LookupEnv(consoleChatTokenEnv); set {
+			if token = strings.TrimSpace(raw); token == "" {
+				return client.ConsoleBinding{}, fmt.Errorf("$%s is set but empty; unset it to run as your own login", consoleChatTokenEnv)
+			}
+		}
+	}
+	return client.ConsoleBinding{Principal: principal, ChatToken: token}, nil
 }
 
 func newActionCmd(e *env) *cobra.Command {

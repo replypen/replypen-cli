@@ -2,6 +2,8 @@
 // Field names and omitempty MUST match the server verbatim; the ground rules live in types.go.
 package client
 
+import "errors"
+
 type ConsoleDBInfo struct {
 	Name        string `json:"name"`
 	Env         string `json:"env"`
@@ -92,6 +94,8 @@ type DBQueryRequest struct {
 	// Pointer + omitempty: an absent principal must not appear on the wire at all, so an older host keeps
 	// seeing exactly the body it already accepts.
 	Principal *Principal `json:"principal,omitempty"`
+	// ChatToken runs the query as the end user an embed chat token names (exclusive with Principal).
+	ChatToken string `json:"chat_token,omitempty"`
 }
 
 type DBQueryResponse struct {
@@ -155,6 +159,35 @@ type BashRunRequest struct {
 	// Principal binds the command to an end-user identity (the workspace gets that principal's scoped
 	// DSNs). Pointer + omitempty so an unbound run sends exactly the legacy body an older host expects.
 	Principal *Principal `json:"principal,omitempty"`
+	// ChatToken runs the command as that end user's chat turn: the token's principal, the credential
+	// fence and its `credentials` (app-session routes). Exclusive with Principal.
+	ChatToken string `json:"chat_token,omitempty"`
+}
+
+// ConsoleBinding is who a console call runs as: nothing (the login's own view), a Principal, or the
+// end user an embed ChatToken names. On a GET the token rides ConsoleChatTokenHeader, never the URL.
+type ConsoleBinding struct {
+	Principal *Principal
+	ChatToken string
+}
+
+// ConsoleChatTokenHeader carries ConsoleBinding.ChatToken on the console's GET lanes (schema, file).
+const ConsoleChatTokenHeader = "X-ReplyPen-Chat-Token"
+
+// consoleBoundHeader is the host's acknowledgement of a bound file read: bytes without it came from a
+// host that ignored the binding (an older one), i.e. the login's own unbound view.
+const consoleBoundHeader = "X-ReplyPen-Console-Bound"
+
+func (b ConsoleBinding) bound() bool { return b.Principal != nil || b.ChatToken != "" }
+
+// ErrBindingIgnored: the host answered a bound GET as if unbound; nothing was rendered or written.
+var ErrBindingIgnored = errors.New("the server ignored the principal/chat-token binding (upgrade the host); refusing its unbound answer")
+
+func (b ConsoleBinding) headers() map[string]string {
+	if b.ChatToken == "" {
+		return nil
+	}
+	return map[string]string{ConsoleChatTokenHeader: b.ChatToken}
 }
 
 type BashRunResponse struct {

@@ -422,3 +422,97 @@ func TestConsolePrincipalWireContract(t *testing.T) {
 		t.Errorf("schema unbound query must omit principal params, got %q", schemaQueries[1])
 	}
 }
+
+// TestConsoleChatTokenWireContract: --chat-token (or $RP_CHAT_TOKEN) rides the POST body as chat_token and
+// the GET lanes as a header, never a URL; it is exclusive with --principal-*, and an exported token never
+// collides with an explicit principal.
+func TestConsoleChatTokenWireContract(t *testing.T) {
+	const token = "hdr.payload.sig"
+	var bashBodies, queryBodies, urls, headers []string
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/v1/console/bash/run", func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		bashBodies = append(bashBodies, string(body))
+		_, _ = w.Write([]byte(`{"project":"alpha","run_id":"abcdef12-3456","exit_code":0,"stdout":"ok\n","principal":{"kind":"probackup_user","external_id":"u-1","asserted":true}}`))
+	})
+	mux.HandleFunc("POST /api/v1/console/db/{db}/query", func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		queryBodies = append(queryBodies, string(body))
+		_, _ = w.Write([]byte(`{"project":"alpha","db":"prod","run_id":"abcdef12-3456","columns":["id"],"rows":[["1"]],"row_count":1,"truncated":false}`))
+	})
+	mux.HandleFunc("GET /api/v1/console/db/{db}/schema", func(w http.ResponseWriter, r *http.Request) {
+		urls = append(urls, r.URL.String())
+		headers = append(headers, r.Header.Get("X-ReplyPen-Chat-Token"))
+		_, _ = w.Write([]byte(`{"project":"alpha","db":"prod","tables":[],"principal":{"kind":"probackup_user","external_id":"u-1","asserted":true}}`))
+	})
+	mux.HandleFunc("GET /api/v1/console/file", func(w http.ResponseWriter, r *http.Request) {
+		urls = append(urls, r.URL.String())
+		headers = append(headers, r.Header.Get("X-ReplyPen-Chat-Token"))
+		if r.URL.Query().Get("path") != "/tmp/old-host.txt" {
+			w.Header().Set("X-ReplyPen-Console-Bound", "1")
+		}
+		_, _ = w.Write([]byte("data"))
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	e, _, _ := newTestEnv(t, srv, "json")
+	if err := run(t, e, "dev", "console", "bash", "run", "echo hi", "--chat-token", token); err != nil {
+		t.Fatalf("bash run: %v", err)
+	}
+	t.Setenv("RP_CHAT_TOKEN", token)
+	e, _, _ = newTestEnv(t, srv, "json")
+	if err := run(t, e, "dev", "console", "database", "query", "prod", "select 1"); err != nil {
+		t.Fatalf("query via env: %v", err)
+	}
+	e, _, _ = newTestEnv(t, srv, "json")
+	if err := run(t, e, "dev", "console", "database", "schema", "prod"); err != nil {
+		t.Fatalf("schema via env: %v", err)
+	}
+	e, _, _ = newTestEnv(t, srv, "json")
+	if err := run(t, e, "dev", "console", "file", "get", "/tmp/x.txt", "-"); err != nil {
+		t.Fatalf("file get via env: %v", err)
+	}
+	// An explicit principal wins over the exported token instead of colliding with it.
+	e, _, _ = newTestEnv(t, srv, "json")
+	if err := run(t, e, "dev", "console", "bash", "run", "echo hi", "--principal-kind", "probackup_user", "--principal-id", "u-1"); err != nil {
+		t.Fatalf("principal with exported token: %v", err)
+	}
+
+	if len(bashBodies) != 2 || !strings.Contains(bashBodies[0], `"chat_token":"`+token+`"`) || strings.Contains(bashBodies[0], `"principal"`) {
+		t.Fatalf("bash bodies = %q", bashBodies)
+	}
+	if strings.Contains(bashBodies[1], "chat_token") || !strings.Contains(bashBodies[1], `"principal"`) {
+		t.Fatalf("explicit principal body = %s", bashBodies[1])
+	}
+	if len(queryBodies) != 1 || !strings.Contains(queryBodies[0], `"chat_token":"`+token+`"`) {
+		t.Fatalf("query bodies = %q", queryBodies)
+	}
+	for i, u := range urls {
+		if strings.Contains(u, token) || headers[i] != token {
+			t.Fatalf("GET %s carried the token wrong (header %q)", u, headers[i])
+		}
+	}
+
+	e, _, _ = newTestEnv(t, srv, "json")
+	err := run(t, e, "dev", "console", "bash", "run", "echo hi", "--chat-token", token, "--principal-kind", "probackup_user", "--principal-id", "u-1")
+	if err == nil || !strings.Contains(err.Error(), "mutually exclusive") {
+		t.Fatalf("chat token + principal: %v", err)
+	}
+	// A host that ignores the binding answers unbound: its bytes are refused, never written.
+	e, _, _ = newTestEnv(t, srv, "json")
+	err = run(t, e, "dev", "console", "file", "get", "/tmp/old-host.txt", "-")
+	if err == nil || !strings.Contains(err.Error(), "ignored the principal/chat-token binding") {
+		t.Fatalf("unacknowledged bound file get: %v", err)
+	}
+	e, _, _ = newTestEnv(t, srv, "json")
+	err = run(t, e, "dev", "console", "bash", "run", "echo hi", "--chat-token", "  ")
+	if err == nil || !strings.Contains(err.Error(), "--chat-token is empty") {
+		t.Fatalf("blank --chat-token: %v", err)
+	}
+	e, _, _ = newTestEnv(t, srv, "json")
+	err = run(t, e, "dev", "console", "database", "query", "prod", "update x set y=1", "--write")
+	if err == nil || !strings.Contains(err.Error(), "--write runs project-level") {
+		t.Fatalf("write with exported chat token: %v", err)
+	}
+}

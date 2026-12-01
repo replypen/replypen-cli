@@ -46,8 +46,21 @@ func New(baseURL string, tokens TokenSource) *Client {
 	return &Client{
 		baseURL: strings.TrimRight(baseURL, "/"),
 		tokens:  tokens,
-		http:    &http.Client{Timeout: httpTimeout()},
+		http:    &http.Client{Timeout: httpTimeout(), CheckRedirect: sameHostRedirects},
 	}
+}
+
+// sameHostRedirects refuses a redirect to another origin (scheme or host): Go would forward a custom
+// credential header (the console chat token) and replay a POST body on 307/308 there, also over cleartext;
+// only Authorization is stripped by default.
+func sameHostRedirects(req *http.Request, via []*http.Request) error {
+	if len(via) >= 10 {
+		return errors.New("stopped after 10 redirects")
+	}
+	if req.URL.Scheme != via[0].URL.Scheme || req.URL.Host != via[0].URL.Host {
+		return fmt.Errorf("refusing a redirect to another origin (%s://%s)", req.URL.Scheme, req.URL.Host)
+	}
+	return nil
 }
 
 // fetchBoth issues ONE request and returns BOTH the typed view and the verbatim body bytes — the

@@ -4882,6 +4882,7 @@ Usage:
   rp dev console database schema <db> [flags]
 
 Flags:
+      --chat-token string       run as the end user an embed chat token names, like their chat turn (default $RP_CHAT_TOKEN when no --principal-*)
       --principal-id string     principal external id (the asserted identity); requires --principal-kind
       --principal-kind string   bind the call to a principal kind (e.g. kampadmin_admin); requires --principal-id
       --table string            limit schema to one table name
@@ -4905,6 +4906,7 @@ Usage:
 Flags:
       --all                     stream every row from one repeatable-read database snapshot
       --allow-truncated         accept an inline result that the server truncated
+      --chat-token string       run as the end user an embed chat token names, like their chat turn (default $RP_CHAT_TOKEN when no --principal-*)
       --dry-run                 execute on the write plane, report rows affected + RETURNING rows, then ROLL BACK; requires --write
       --format string           query data format: json|ndjson|csv|tsv
       --limit int               max inline rows, or --all stream batch size (defaults: 500 inline, 5000 all; max 5000)
@@ -4970,6 +4972,7 @@ Usage:
   rp dev console bash run [--timeout N] <command|-> [flags]
 
 Flags:
+      --chat-token string       run as the end user an embed chat token names, like their chat turn (default $RP_CHAT_TOKEN when no --principal-*)
       --out string              write command data to PATH; - writes stdout; auto writes a unique .replypen/output artifact
       --principal-id string     principal external id (the asserted identity); requires --principal-kind
       --principal-kind string   bind the call to a principal kind (e.g. kampadmin_admin); requires --principal-id
@@ -5049,6 +5052,7 @@ Examples:
   rp dev console file get /tmp/rc-console/stdout-7.txt ./stdout.txt
 
 Flags:
+      --chat-token string       run as the end user an embed chat token names, like their chat turn (default $RP_CHAT_TOKEN when no --principal-*)
       --out string              local destination path, or - for stdout (same as the local-path argument)
       --principal-id string     principal external id (the asserted identity); requires --principal-kind
       --principal-kind string   bind the call to a principal kind (e.g. kampadmin_admin); requires --principal-id
