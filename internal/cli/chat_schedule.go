@@ -125,19 +125,36 @@ func schedulePatch(e *env, cmd *cobra.Command, title, prompt, promptFile, timezo
 	return patch, nil
 }
 
+type scheduleRow struct {
+	ID        string  `json:"id"`
+	Title     string  `json:"title"`
+	State     string  `json:"state"`
+	NextRunAt *string `json:"next_run_at"`
+	ManagedBy string  `json:"managed_by"`
+	LastRun   *struct {
+		ScheduledFor string `json:"scheduled_for"`
+		State        string `json:"state"`
+	} `json:"last_run"`
+}
+
+func (s scheduleRow) line() string {
+	next, last := "-", "-"
+	if s.NextRunAt != nil {
+		next = *s.NextRunAt
+	}
+	if s.LastRun != nil {
+		last = s.LastRun.ScheduledFor + " " + s.LastRun.State
+	}
+	return fmt.Sprintf("%s  %-7s next %s  last %s  %s", s.ID, s.State, next, last, s.Title)
+}
+
+// printScheduleList prints the caller's own schedules, then (for an admin) everyone else's at the scope,
+// read-only, with who manages each.
 func printScheduleList(e *env, raw json.RawMessage) error {
 	var body struct {
-		Enabled   bool `json:"enabled"`
-		Schedules []struct {
-			ID        string  `json:"id"`
-			Title     string  `json:"title"`
-			State     string  `json:"state"`
-			NextRunAt *string `json:"next_run_at"`
-			LastRun   *struct {
-				ScheduledFor string `json:"scheduled_for"`
-				State        string `json:"state"`
-			} `json:"last_run"`
-		} `json:"schedules"`
+		Enabled   bool          `json:"enabled"`
+		Schedules []scheduleRow `json:"schedules"`
+		Shared    []scheduleRow `json:"shared"`
 	}
 	if err := json.Unmarshal(raw, &body); err != nil {
 		return fmt.Errorf("decode schedules: %w", err)
@@ -146,18 +163,20 @@ func printScheduleList(e *env, raw json.RawMessage) error {
 		_, _ = fmt.Fprintln(e.out, "scheduled chats are off at this scope")
 	}
 	if len(body.Schedules) == 0 {
-		_, _ = fmt.Fprintln(e.out, "no schedules of yours at this scope (each member sees only their own)")
-		return nil
+		_, _ = fmt.Fprintln(e.out, "no schedules of yours at this scope")
 	}
 	for _, s := range body.Schedules {
-		next, last := "-", "-"
-		if s.NextRunAt != nil {
-			next = *s.NextRunAt
+		_, _ = fmt.Fprintln(e.out, s.line())
+	}
+	if len(body.Shared) > 0 {
+		_, _ = fmt.Fprintln(e.out, "scheduled by others (read-only):")
+	}
+	for _, s := range body.Shared {
+		who := s.ManagedBy
+		if who == "" {
+			who = "a colleague"
 		}
-		if s.LastRun != nil {
-			last = s.LastRun.ScheduledFor + " " + s.LastRun.State
-		}
-		_, _ = fmt.Fprintf(e.out, "%s  %-7s next %s  last %s  %s\n", s.ID, s.State, next, last, s.Title)
+		_, _ = fmt.Fprintf(e.out, "%s  (managed by %s)\n", s.line(), who)
 	}
 	return nil
 }

@@ -15,7 +15,7 @@ func TestChatScheduleListEditRun(t *testing.T) {
 	chatTestProjects(mux)
 	mux.HandleFunc("GET "+schedBase, func(w http.ResponseWriter, r *http.Request) {
 		requireAuth(t, r)
-		_, _ = w.Write([]byte(`{"enabled":true,"schedules":[{"id":"s1","title":"Daily refresh","state":"active","next_run_at":"2026-12-02T05:00:00Z","last_run":{"scheduled_for":"2026-12-01T05:00:00Z","state":"done"}}]}`))
+		_, _ = w.Write([]byte(`{"enabled":true,"schedules":[{"id":"s1","title":"Daily refresh","state":"active","next_run_at":"2026-12-02T05:00:00Z","last_run":{"scheduled_for":"2026-12-01T05:00:00Z","state":"done"}}],"shared":[{"id":"x1","title":"Refresh offer","state":"active","next_run_at":null,"managed_by":"ReplyPen","last_run":null}]}`))
 	})
 	var patch map[string]any
 	mux.HandleFunc("POST "+schedBase+"/s1", func(w http.ResponseWriter, r *http.Request) {
@@ -38,6 +38,9 @@ func TestChatScheduleListEditRun(t *testing.T) {
 	}
 	if got := out.String(); !strings.Contains(got, "s1  active  next 2026-12-02T05:00:00Z  last 2026-12-01T05:00:00Z done  Daily refresh") {
 		t.Fatalf("ls output = %q", got)
+	}
+	if got := out.String(); !strings.Contains(got, "scheduled by others (read-only):\nx1  active  next -  last -  Refresh offer  (managed by ReplyPen)") {
+		t.Fatalf("ls shared output = %q", got)
 	}
 
 	e, _, _ = newTestEnv(t, srv, "json")
