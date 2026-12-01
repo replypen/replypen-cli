@@ -99,7 +99,7 @@ func commandScope(path string) scopeSpec {
 	// --lane rides the member dashboard plane, whose URL is scope-shaped (tenant-nested on a
 	// tenant-enabled project); the embed plane ignores the selector (the token carries the tenant).
 	case path == "project chat send", path == "project chat session", path == "project chat decide", path == "project chat card",
-		path == "project chat follow", path == "project chat attachment":
+		path == "project chat follow", path == "project chat attachment", strings.HasPrefix(path, "project chat schedule "):
 		return projectTenant
 	case path == "project egress":
 		return projectTenant

@@ -622,6 +622,12 @@ help using `go test ./internal/cli -update`.
 | `rp project chat follow` | Stream a still-running turn (e.g. a card's review_run_id) like send |
 | `rp project chat get` | Show current values (value / effective / default) |
 | `rp project chat replay` | Run a chat scenario file (send, answer, decide, expect) and tabulate each step |
+| `rp project chat schedule edit` | Change title, prompt, timezone, rules or pause/resume; unset flags stay as they are |
+| `rp project chat schedule ls` | List your scheduled chats at this scope |
+| `rp project chat schedule rm` | Delete a schedule; its generated conversations stay |
+| `rp project chat schedule run` | Run a schedule now; the report opens as a new conversation |
+| `rp project chat schedule show` | Show one schedule: prompt, timing, recent runs |
+| `rp project chat schedule` | List, show, edit, run or delete your own scheduled chats (create one by asking the chat) |
 | `rp project chat secret reveal` | Reveal the chat signing secret (printed once) |
 | `rp project chat secret rotate` | Rotate the chat signing secret (printed once) |
 | `rp project chat secret` | Manage the dedicated chat signing secret |
