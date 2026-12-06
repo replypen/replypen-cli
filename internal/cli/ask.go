@@ -214,7 +214,7 @@ func newAskCmd(e *env) *cobra.Command {
 	cmd.Flags().StringVar(&f.scenario, "scenario", "email", "answer shape: email or raw")
 	cmd.Flags().StringVar(&f.from, "from", defaultAskFrom, "sender address for --scenario email")
 	cmd.Flags().StringVar(&f.subject, "subject", "", "subject for --scenario email (default: compact prompt first line)")
-	cmd.Flags().StringVar(&f.effort, "effort", "", "run strength: default, quick (the fast model), or pro")
+	cmd.Flags().StringVar(&f.effort, "effort", "", "run strength: default, quick (the fast model), light (the strong model at low effort), or pro")
 	cmd.Flags().StringVar(&f.brainRef, "brain-ref", "", "run against a non-main PROJECT brain ref (e.g. dev/refund-rework) — a test run")
 	cmd.Flags().StringVar(&f.tenantBrainRef, "tenant-brain-ref", "", "mount a non-main ref of the run's TENANT brain at /tenant (e.g. dev/heyo-kampjaar) — a test run; tenant-scoped runs only")
 	cmd.Flags().StringArrayVar(&f.mirrorRefs, "mirror-ref", nil, "mount <repo>=<ref> (dev/* branch or SHA) of a source mirror for this run only — a test run; repeatable")
@@ -445,10 +445,10 @@ func normalizeAskEffort(v string, set bool) (string, error) {
 		return "", nil
 	}
 	switch effort := strings.TrimSpace(v); effort {
-	case "default", "quick", "pro", "max":
+	case "default", "quick", "light", "pro", "max":
 		return effort, nil
 	default:
-		return "", fmt.Errorf("invalid --effort %q (want default, quick, pro, or max)", effort)
+		return "", fmt.Errorf("invalid --effort %q (want default, quick, light, pro, or max)", effort)
 	}
 }
 
