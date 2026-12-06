@@ -22,11 +22,11 @@ type SearchQuery struct {
 	ShownTimes int           `json:"shown_times"`
 	Clicks     []SearchClick `json:"clicks"`
 	// Votes: 👍/👎 on an article opened from this query (feedback joined by sid).
-	Votes []SearchVote `json:"votes"`
-	Revs       []string      `json:"revs"`
-	Versions   []int         `json:"versions"`
-	FirstDay   string        `json:"first_day"`
-	LastDay    string        `json:"last_day"`
+	Votes    []SearchVote `json:"votes"`
+	Revs     []string     `json:"revs"`
+	Versions []int        `json:"versions"`
+	FirstDay string       `json:"first_day"`
+	LastDay  string       `json:"last_day"`
 }
 
 type SearchClick struct {

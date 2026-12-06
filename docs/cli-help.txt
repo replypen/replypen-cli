@@ -3293,6 +3293,7 @@ Usage:
 
 Available Commands:
   domain      Connect a website to its own hostname (www.example.be): add, status, rm
+  stats       Visitor statistics of the website (ReplyPen collector): visits, views, engaged time, channels
 
 Global Flags:
       --no-preview       write large output artifacts but omit head/tail previews
@@ -3377,6 +3378,32 @@ Usage:
 
 Global Flags:
       --mirror string    website mirror name (default "site")
+      --no-preview       write large output artifacts but omit head/tail previews
+      --out-dir string   directory for large output artifacts (default: RC_OUTPUT_DIR or .replypen/output)
+  -o, --output string    output format: json|table (default: auto-detect)
+      --profile string   token profile to use (default: RC_PROFILE, else auto — the brain in the current directory, else "default")
+      --project string   scope the request to one project by name or id (default: RC_PROJECT; requires an all-projects token, unless the checkout's .replypen.toml binds that project via [[also]])
+      --raw-output       disable progressive output spill and print full payloads to stdout
+      --scope string     force request routing: project|tenant. "project" clears any resolved tenant (--tenant, a brain checkout, or a tenant-bound login) so a tenant-capable command hits the project route; "tenant" requires a resolvable tenant. With a tenant-pinned token, --scope project routes to the project and the server returns 403 — the flag controls routing, not authorization.
+      --tenant string    override the login tenant where supported (default: RC_TENANT)
+
+$ rp project site stats --help
+Views, visits (entry pageviews) and visible time for --month YYYY-MM (default: this month) or --from/--to
+(YYYY-MM-DD, Brussels days, --to exclusive), per page, landing page, channel, source, campaign, country,
+region and device; users, sessions and bounces from consented visitors only (month windows). complete:
+false means the window is still open or collection started inside it. Read access on the scope.
+
+Usage:
+  rp project site stats [flags]
+
+Flags:
+      --from string    first day, YYYY-MM-DD (with --to, instead of --month)
+      --limit int      rows per dimension in the table (0 = all) (default 10)
+      --month string   calendar month, YYYY-MM (default: this month)
+      --site string    website mirror name (default: the scope's only website mirror, else site)
+      --to string      day after the last, YYYY-MM-DD
+
+Global Flags:
       --no-preview       write large output artifacts but omit head/tail previews
       --out-dir string   directory for large output artifacts (default: RC_OUTPUT_DIR or .replypen/output)
   -o, --output string    output format: json|table (default: auto-detect)

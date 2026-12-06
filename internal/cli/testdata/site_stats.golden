@@ -1,0 +1,19 @@
+Site stats alpha site  2026-11-01 → 2026-12-01 (Europe/Brussels)  complete, own-v1
+visits 980  views 1520  avg engaged/visit 45s  consented views 310
+consented: users 140  sessions 190  bounces 88
+
+## channel
+VISITS  VIEWS  ENGAGED S  KEY
+600     600    20000      search
+0       540    15000      internal
+300     300    7000       direct
+80      80     2100       ai
+
+## country
+VISITS  VIEWS  ENGAGED S  KEY
+900     1400   40000      BE
+80      120    4100       NL
+
+## bot
+VISITS  VIEWS  ENGAGED S  KEY
+45      45     0          ua

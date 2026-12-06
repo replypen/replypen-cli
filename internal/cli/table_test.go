@@ -56,6 +56,7 @@ func TestTableGolden(t *testing.T) {
 		{"AdminProjectListTable", []string{"admin", "project", "ls"}, "admin_project_ls.golden"},
 		{"IdentityFailuresTable", []string{"admin", "project", "identity-failures", "alpha"}, "identity_failures.golden"},
 		{"SearchReportTable", []string{"--project", "alpha", "project", "search", "report"}, "search_report.golden"},
+		{"SiteStatsTable", []string{"--project", "alpha", "project", "site", "stats", "--month", "2026-11"}, "site_stats.golden"},
 		{"AdminCatalogUpsertTable", []string{"admin", "catalog", "upsert", "key=podio", "kind=api_key"}, "admin_catalog_upsert.golden"},
 		// DeployStateTable pins the three-plane render: host release + brain channels/promotions +
 		// mirrors with the refresh timeline (fixture uses canned timestamps).
@@ -216,6 +217,8 @@ func TestJSONPassthrough(t *testing.T) {
 		{"MailboxWatchedListJSONPassthrough", []string{"project", "mailbox", "ls"}, "watched_mailboxes.json"},
 		{"DatabaseControlsGetJSON", []string{"project", "database", "controls", "get", "primary"}, "database_controls.json"},
 		{"GitHubStatusJSONPassthrough", []string{"project", "github", "status"}, "github_status.json"},
+		{"SiteStatsJSONPassthrough", []string{"--project", "alpha", "project", "site", "stats", "--month", "2026-11"}, "site_stats.json"},
+		{"SiteStatsTenantJSONPassthrough", []string{"--project", "alpha", "--tenant", "camp", "project", "site", "stats", "--month", "2026-11"}, "site_stats.json"},
 		{"BrainStatusJSONPassthrough", []string{"dev", "brain", "status"}, "brain_status.json"},
 		{"BrainPromoteJSONPassthrough", []string{"--project", "alpha", "dev", "brain", "promote", "--channel", "stable", "--sha", "d2f9de784ab7cded001f2b6ac86892795f58a8ce"}, "brain_promote.json"},
 		{"BrainRenderJSONPassthrough", []string{"--project", "alpha", "--tenant", "de-linde", "dev", "brain", "render"}, "brain_render.json"},

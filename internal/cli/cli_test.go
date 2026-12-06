@@ -1758,6 +1758,19 @@ func registerConfigSurfaceStubs(t *testing.T, mux *http.ServeMux) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write(fixture(t, "admin_projects.json"))
 	})
+	siteStats := func(w http.ResponseWriter, r *http.Request) {
+		requireAuth(t, r)
+		if r.PathValue("project") != "alpha" {
+			t.Errorf("site stats project = %q", r.PathValue("project"))
+		}
+		if got := r.URL.Query().Get("month"); got != "2026-11" {
+			t.Errorf("site stats month = %q", got)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(fixture(t, "site_stats.json"))
+	}
+	mux.HandleFunc("GET /api/v1/projects/{project}/site-stats", siteStats)
+	mux.HandleFunc("GET /api/v1/projects/{project}/tenants/{slug}/site-stats", siteStats)
 	mux.HandleFunc("GET /api/v1/projects/{project}/search-events", func(w http.ResponseWriter, r *http.Request) {
 		requireAuth(t, r)
 		if r.PathValue("project") != "alpha" {
