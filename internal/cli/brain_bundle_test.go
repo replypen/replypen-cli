@@ -132,9 +132,12 @@ func newFakeBundleSplit(t *testing.T, projectMode, tenantMode string) *fakeBundl
 	return f
 }
 
+// Auto gc and maintenance off: git detaches them into the background after a fetch or commit, and one still
+// writing into .git races t.TempDir's cleanup ("unlinkat …/.git: directory not empty").
 func gitIdentityEnv(t *testing.T) {
 	t.Helper()
-	for k, v := range map[string]string{"GIT_AUTHOR_NAME": "dev", "GIT_AUTHOR_EMAIL": "dev@test", "GIT_COMMITTER_NAME": "dev", "GIT_COMMITTER_EMAIL": "dev@test", "GIT_CONFIG_GLOBAL": "/dev/null"} {
+	for k, v := range map[string]string{"GIT_AUTHOR_NAME": "dev", "GIT_AUTHOR_EMAIL": "dev@test", "GIT_COMMITTER_NAME": "dev", "GIT_COMMITTER_EMAIL": "dev@test", "GIT_CONFIG_GLOBAL": "/dev/null",
+		"GIT_CONFIG_COUNT": "2", "GIT_CONFIG_KEY_0": "gc.auto", "GIT_CONFIG_VALUE_0": "0", "GIT_CONFIG_KEY_1": "maintenance.auto", "GIT_CONFIG_VALUE_1": "false"} {
 		t.Setenv(k, v)
 	}
 }
