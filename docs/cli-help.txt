@@ -122,7 +122,8 @@ Available Commands:
   guards         Show every security-checkpoint verdict for one run
   thread         Trace one run, provider/local thread, or session through pipeline and placement
   attachments    List or download the files in a chat session
-  session        Dump a shared chat session (transcript + its runs) to one markdown file
+  session        Dump a shared chat session to an index + full markdown pair
+  inspect        Read any pasted ReplyPen link: names its project, writes an index + full dump
   feedback       Record score/comment feedback on a run's trace, or mark it processed; `list` reviews rated runs
   retry          Re-run a run; --comment steers the rerun with reviewer guidance (e.g. the corrected answer) and lets it keep the original tier; without it a finished run escalates one tier
   process-thread Process a triage-skipped or security-blocked inbox thread
@@ -485,13 +486,29 @@ Global Flags:
       --tenant string    override the login tenant where supported (default: RC_TENANT)
 
 $ rp run session --help
-Read a chat session someone shared with you — no login needed, the link is the credential. Paste https://app.replypen.com/s/<token> (or just the token) and rp writes .replypen/debug/session-<session_id>.md: the transcript in reading order, then the runs behind it with a ready-to-run `rp run debug` command per run.
+Read a chat session someone shared with you — no login needed, the link is the credential. Paste https://app.replypen.com/s/<token> (or just the token) and rp writes .replypen/debug/session-<session_id>.md (read first: project, runs with a ready-to-run `rp run debug` command each, a bounded overview of the conversation) and session-<session_id>.full.md (every message). For any pasted ReplyPen link prefer `rp run inspect`.
 
 Usage:
   rp run session <share-url|token> [flags]
 
 Flags:
       --share-token token   share token from a run/share link's ?t= parameter; with it no login is needed
+
+Global Flags:
+      --no-preview       write large output artifacts but omit head/tail previews
+      --out-dir string   directory for large output artifacts (default: RC_OUTPUT_DIR or .replypen/output)
+  -o, --output string    output format: json|table (default: auto-detect)
+      --profile string   token profile to use (default: RC_PROFILE, else auto — the brain in the current directory, else "default")
+      --project string   scope the request to one project by name or id (default: RC_PROJECT; requires an all-projects token, unless the checkout's .replypen.toml binds that project via [[also]])
+      --raw-output       disable progressive output spill and print full payloads to stdout
+      --scope string     force request routing: project|tenant. "project" clears any resolved tenant (--tenant, a brain checkout, or a tenant-bound login) so a tenant-capable command hits the project route; "tenant" requires a resolvable tenant. With a tenant-pinned token, --scope project routes to the project and the server returns 403 — the flag controls routing, not authorization.
+      --tenant string    override the login tenant where supported (default: RC_TENANT)
+
+$ rp run inspect --help
+One command for a pasted ReplyPen link, no login needed (the link is the credential). A run link (https://app.replypen.com/runs/<id>?t=<token>) or a chat share link (https://app.replypen.com/s/<token>, or the bare token) is written to .replypen/debug/ as an index to read first and a full file; stdout gets `kind`, `project`, `tenant`, `index`, `full` lines from server fields only. Never open the link's HTML page instead. Only ReplyPen hosts (or your configured base URL) are read. A local dump outlives a revoked link; .replypen/ holds customer data, never commit it.
+
+Usage:
+  rp run inspect <replypen-link|share-token> [flags]
 
 Global Flags:
       --no-preview       write large output artifacts but omit head/tail previews

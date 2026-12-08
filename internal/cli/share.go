@@ -7,6 +7,8 @@ package cli
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,6 +22,7 @@ import (
 
 	"github.com/replypen/replypen-cli/internal/client"
 	"github.com/replypen/replypen-cli/internal/config"
+	"github.com/replypen/replypen-cli/internal/debugdump"
 	"github.com/replypen/replypen-cli/internal/render"
 )
 
@@ -92,7 +95,8 @@ func parseSessionTarget(arg, flagToken string) (shareTarget, error) {
 	}
 	token := strings.TrimSpace(flagToken)
 	if token == "" {
-		token = segs[1]
+		// The page advertises /s/<token>.md as its agent twin; a base64url token never contains a dot.
+		token = strings.TrimSuffix(segs[1], ".md")
 	}
 	return shareTarget{token: token, origin: origin(u)}, nil
 }
@@ -170,11 +174,12 @@ func newRunSessionCmd(e *env) *cobra.Command {
 	var shareToken string
 	cmd := &cobra.Command{
 		Use:   "session <share-url|token>",
-		Short: "Dump a shared chat session (transcript + its runs) to one markdown file",
+		Short: "Dump a shared chat session to an index + full markdown pair",
 		Long: "Read a chat session someone shared with you — no login needed, the link is the credential. " +
 			"Paste https://app.replypen.com/s/<token> (or just the token) and rp writes " +
-			".replypen/debug/session-<session_id>.md: the transcript in reading order, then the runs " +
-			"behind it with a ready-to-run `rp run debug` command per run.",
+			".replypen/debug/session-<session_id>.md (read first: project, runs with a ready-to-run " +
+			"`rp run debug` command each, a bounded overview of the conversation) and session-<session_id>.full.md " +
+			"(every message). For any pasted ReplyPen link prefer `rp run inspect`.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
 			target, err := parseSessionTarget(args[0], shareToken)
@@ -188,21 +193,43 @@ func newRunSessionCmd(e *env) *cobra.Command {
 	return cmd
 }
 
-// runSession fetches the two shared-session feeds and writes the single markdown artifact, printing its
-// path (the file is the deliverable — like `rp run debug`, we don't summarize into stdout).
+// runSession fetches the two shared-session feeds and writes the index + full artifacts, printing the
+// index path (the files are the deliverable — like `rp run debug`, we don't summarize into stdout).
 func runSession(e *env, c *client.Client, token string) error {
+	res, err := writeSession(e, c, token, true)
+	if err != nil || res == nil {
+		return err
+	}
+	_, _ = fmt.Fprintln(e.out, res.index)
+	_, _ = fmt.Fprintf(e.err, "session %s · project %s%s · %d message(s) · %d run(s) · read the index first\n",
+		res.slug, orQ(res.session.Project), tenantSuffix(res.session.Tenant), res.messages, len(res.session.Runs))
+	return nil
+}
+
+// sessionArtifacts is what writeSession produced; nil from writeSession means it already rendered JSON.
+type sessionArtifacts struct {
+	session     *client.SharedSession
+	slug        string
+	index, full string
+	messages    int
+}
+
+// writeSession fetches and writes the pair. jsonAllowed=false (inspect) always writes files: a captured
+// stdout auto-selects JSON, which would pour the transcript and run credentials into an agent log.
+func writeSession(e *env, c *client.Client, token string, jsonAllowed bool) (*sessionArtifacts, error) {
 	// Runs first: a dead/unknown token then fails with the API's UNKNOWN_SESSION envelope rather than
 	// the /s/ page's HTML 404.
 	session, runsRaw, err := c.SharedSessionRuns(e.ctx(), token)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	transcript, transcriptRaw, err := c.SharedTranscript(e.ctx(), token)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if e.jsonOut() {
-		return e.renderJSON("session-"+sessionSlug(session, token), composeSessionJSON(transcriptRaw, runsRaw))
+	slug := sessionSlug(session, token)
+	if jsonAllowed && e.jsonOut() {
+		return nil, e.renderJSON("session-"+slug, composeSessionJSON(transcriptRaw, runsRaw))
 	}
 
 	outDir := e.outDir
@@ -210,28 +237,47 @@ func runSession(e *env, c *client.Client, token string) error {
 		outDir = defaultDebugDir
 	}
 	if err := mkdirLocal(outDir, 0o755); err != nil {
-		return fmt.Errorf("create out dir %s: %w", outDir, err)
+		return nil, fmt.Errorf("create out dir %s: %w", outDir, err)
 	}
-	var buf bytes.Buffer
-	render.SessionMarkdown(&buf, session, transcript)
-	path := filepath.Join(outDir, "session-"+sessionSlug(session, token)+".md")
-	if err := os.WriteFile(path, buf.Bytes(), 0o600); err != nil {
-		return fmt.Errorf("write %s: %w", path, err)
+	res := &sessionArtifacts{
+		session: session, slug: slug, messages: len(transcript.Messages),
+		index: filepath.Join(outDir, "session-"+slug+".md"),
+		full:  filepath.Join(outDir, "session-"+slug+".full.md"),
 	}
-
-	_, _ = fmt.Fprintln(e.out, path)
-	_, _ = fmt.Fprintf(e.err, "session %s · %d message(s) · %d run(s)\n",
-		sessionSlug(session, token), len(transcript.Messages), len(session.Runs))
-	return nil
+	var full, index bytes.Buffer
+	render.SessionFull(&full, session, transcript)
+	render.SessionIndex(&index, session, transcript, filepath.Base(res.full))
+	if err := os.WriteFile(res.full, full.Bytes(), 0o600); err != nil {
+		return nil, fmt.Errorf("write %s: %w", res.full, err)
+	}
+	if err := os.WriteFile(res.index, index.Bytes(), 0o600); err != nil {
+		return nil, fmt.Errorf("write %s: %w", res.index, err)
+	}
+	return res, nil
 }
 
-// sessionSlug names the artifact by the session id when the server gave one; the share token is the
-// stable fallback, so two different sessions never collide on one filename.
+func tenantSuffix(tenant string) string {
+	if tenant == "" {
+		return ""
+	}
+	return " · tenant " + tenant
+}
+
+func orQ(s string) string {
+	if s == "" {
+		return "?"
+	}
+	return s
+}
+
+// sessionSlug names the artifacts by the session id when the server gave one; otherwise a hash of the
+// token, never the token itself (a filename ends up in logs and chat; the token is the credential).
 func sessionSlug(s *client.SharedSession, token string) string {
-	if s != nil && s.SessionID != "" {
+	if s != nil && debugdump.SafeName(s.SessionID) {
 		return s.SessionID
 	}
-	return token
+	sum := sha256.Sum256([]byte(token))
+	return "tok-" + hex.EncodeToString(sum[:6])
 }
 
 // composeSessionJSON is the `-o json` shape: BOTH server bodies verbatim under named keys, so a

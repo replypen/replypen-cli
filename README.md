@@ -793,10 +793,11 @@ help using `go test ./internal/cli -update`.
 | `rp run feedback list` | List runs that received a human score or comment, newest rating first |
 | `rp run feedback` | Record score/comment feedback on a run's trace, or mark it processed; `list` reviews rated runs |
 | `rp run guards` | Show every security-checkpoint verdict for one run |
+| `rp run inspect` | Read any pasted ReplyPen link: names its project, writes an index + full dump |
 | `rp run list` | List recent runs (filterable) |
 | `rp run process-thread` | Process a triage-skipped or security-blocked inbox thread |
 | `rp run retry` | Re-run a run; --comment steers the rerun with reviewer guidance (e.g. the corrected answer) and lets it keep the original tier; without it a finished run escalates one tier |
-| `rp run session` | Dump a shared chat session (transcript + its runs) to one markdown file |
+| `rp run session` | Dump a shared chat session to an index + full markdown pair |
 | `rp run sessions search` | Find chat sessions by principal, creation date and prose |
 | `rp run sessions` | List chat conversations (sessions) with turns, outcome and feedback |
 | `rp run show` | Show one run |

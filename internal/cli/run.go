@@ -43,6 +43,7 @@ func newRunCmd(e *env) *cobra.Command {
 		newThreadCmd(e),
 		newRunAttachmentsCmd(e),
 		newRunSessionCmd(e),
+		newRunInspectCmd(e),
 		runFeedbackCmd(e),
 		runRetryCmd(e),
 		runProcessThreadCmd(e),
@@ -520,25 +521,9 @@ var defaultDebugDir = localstate.Path("debug")
 // primitives (the two files) it drills into itself. Credential-blind: the bearer and share-token paths
 // hand it the same bundle. raw is that bundle's verbatim body — the base of the JSONL run header.
 func writeRunDebug(e *env, full *client.FullResponse, raw json.RawMessage, outDir string) error {
-	if err := mkdirLocal(outDir, 0o755); err != nil {
-		return fmt.Errorf("create out dir %s: %w", outDir, err)
-	}
-	jsonlPath := filepath.Join(outDir, debugdump.JSONLName(full))
-	indexPath := filepath.Join(outDir, debugdump.IndexName(full))
-
-	jf, err := os.OpenFile(jsonlPath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	indexPath, jsonlPath, err := writeRunDebugFiles(full, raw, outDir)
 	if err != nil {
-		return fmt.Errorf("create %s: %w", jsonlPath, err)
-	}
-	if err := debugdump.EmitJSONL(jf, full, raw); err != nil {
-		_ = jf.Close()
-		return fmt.Errorf("write %s: %w", jsonlPath, err)
-	}
-	if err := jf.Close(); err != nil {
-		return fmt.Errorf("close %s: %w", jsonlPath, err)
-	}
-	if err := os.WriteFile(indexPath, []byte(debugdump.RenderIndex(full)), 0o600); err != nil {
-		return fmt.Errorf("write %s: %w", indexPath, err)
+		return err
 	}
 
 	if e.jsonOut() && !e.rawOutput {
@@ -669,4 +654,29 @@ func groundingSourceDriftCount(raw json.RawMessage) (int, bool) {
 		return 0, false
 	}
 	return digest.GroundingSourceDriftCount(&gs), true
+}
+
+// writeRunDebugFiles writes the run's index markdown + JSONL and returns their paths.
+func writeRunDebugFiles(full *client.FullResponse, raw json.RawMessage, outDir string) (indexPath, jsonlPath string, err error) {
+	if err := mkdirLocal(outDir, 0o755); err != nil {
+		return "", "", fmt.Errorf("create out dir %s: %w", outDir, err)
+	}
+	jsonlPath = filepath.Join(outDir, debugdump.JSONLName(full))
+	indexPath = filepath.Join(outDir, debugdump.IndexName(full))
+
+	jf, err := os.OpenFile(jsonlPath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		return "", "", fmt.Errorf("create %s: %w", jsonlPath, err)
+	}
+	if err := debugdump.EmitJSONL(jf, full, raw); err != nil {
+		_ = jf.Close()
+		return "", "", fmt.Errorf("write %s: %w", jsonlPath, err)
+	}
+	if err := jf.Close(); err != nil {
+		return "", "", fmt.Errorf("close %s: %w", jsonlPath, err)
+	}
+	if err := os.WriteFile(indexPath, []byte(debugdump.RenderIndex(full)), 0o600); err != nil {
+		return "", "", fmt.Errorf("write %s: %w", indexPath, err)
+	}
+	return indexPath, jsonlPath, nil
 }

@@ -349,10 +349,28 @@ func Base(full *client.FullResponse) string {
 		id = id[:8]
 	}
 	project := full.Run.Project
-	if project == "" {
+	if project == "" || !SafeName(project) {
 		project = "run"
 	}
+	if !SafeName(id) {
+		id = "run"
+	}
 	return id + "-" + project
+}
+
+// SafeName reports whether a server-supplied value may become part of a local filename: no separator,
+// no dot-dot, nothing a hostile or broken server could use to write outside the dump folder.
+func SafeName(s string) bool {
+	if s == "" || len(s) > 128 {
+		return false
+	}
+	for _, r := range s {
+		ok := r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_'
+		if !ok {
+			return false
+		}
+	}
+	return true
 }
 
 // JSONLName is the drill-down filename for a bundle.

@@ -3,6 +3,8 @@
   "resolved_by": "session",
   "session_id": "session-9f8e",
   "title": "Booking totals | camp overview",
+  "project": "kampadmin",
+  "tenant": "dekies",
   "threads": [],
   "runs": [
     {

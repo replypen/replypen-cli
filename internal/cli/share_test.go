@@ -3,6 +3,8 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -67,6 +69,7 @@ func TestParseSessionTarget(t *testing.T) {
 	}{
 		{name: "ShareURL", arg: "https://app.replypen.com/s/shr_tok", wantToken: "shr_tok", wantOrig: "https://app.replypen.com"},
 		{name: "ShareURLTrailingSlash", arg: "https://app.replypen.com/s/shr_tok/", wantToken: "shr_tok", wantOrig: "https://app.replypen.com"},
+		{name: "AgentTwinURL", arg: "https://app.replypen.com/s/shr_tok.md", wantToken: "shr_tok", wantOrig: "https://app.replypen.com"},
 		{name: "BareToken", arg: "shr_tok", wantToken: "shr_tok"},
 		{name: "FlagToken", arg: "https://app.replypen.com/s/stale", flagToken: "shr_fresh", wantToken: "shr_fresh", wantOrig: "https://app.replypen.com"},
 		{name: "RunURLRedirectsToDebug", arg: "https://app.replypen.com/runs/run-1?t=x", wantErr: "rp run debug"},
@@ -273,5 +276,129 @@ func TestDeniedRunCarriesShareHint(t *testing.T) {
 				t.Errorf("json hint = %q, want %q", env.Error.Hint, tc.wantHint)
 			}
 		})
+	}
+}
+
+// TestRunInspectSessionPrintsPlacement: a pasted chat share link yields the stdout block a router parses
+// (server fields only) and the index + full pair; the index carries the drill commands, the full file
+// every message, and no file name carries the token.
+func TestRunInspectSessionPrintsPlacement(t *testing.T) {
+	srv := stubServer(t)
+	defer srv.Close()
+	e, out, _ := newTestEnv(t, srv, "table")
+	e.tokenSource = nil
+	outDir := t.TempDir()
+	if err := run(t, e, "run", "inspect", srv.URL+"/s/shr_tok", "--out-dir", outDir); err != nil {
+		t.Fatalf("rp run inspect <share link>: %v", err)
+	}
+	index := filepath.Join(outDir, "session-session-9f8e.md")
+	full := filepath.Join(outDir, "session-session-9f8e.full.md")
+	want := "kind: chat-session\nproject: kampadmin\ntenant: dekies\nindex: " + index + "\nfull: " + full +
+		"\nsession: session-9f8e\nmessages: 3\nruns: 2\n"
+	if out.String() != want {
+		t.Fatalf("stdout =\n%s\nwant\n%s", out.String(), want)
+	}
+	body, err := os.ReadFile(full)
+	if err != nil || !strings.Contains(string(body), "412") {
+		t.Fatalf("full file: err=%v body=%s", err, body)
+	}
+}
+
+// TestRunInspectRunLink: a run link dispatches to the run debug artifacts and names the run's project.
+func TestRunInspectRunLink(t *testing.T) {
+	srv := stubServer(t)
+	defer srv.Close()
+	e, out, _ := newTestEnv(t, srv, "table")
+	e.tokenSource = nil
+	outDir := t.TempDir()
+	link := srv.URL + "/runs/11111111-1111-1111-1111-111111111111?t=shr_abc"
+	if err := run(t, e, "run", "inspect", link, "--out-dir", outDir); err != nil {
+		t.Fatalf("rp run inspect <run link>: %v", err)
+	}
+	got := out.String()
+	if !strings.HasPrefix(got, "kind: run\nproject: coca-cola\n") ||
+		!strings.Contains(got, "index: "+filepath.Join(outDir, "11111111-coca-cola.md")) {
+		t.Fatalf("stdout = %q", got)
+	}
+}
+
+func TestRunInspectRefusesRunLinkWithoutToken(t *testing.T) {
+	srv := stubServer(t)
+	defer srv.Close()
+	e, _, _ := newTestEnv(t, srv, "table")
+	e.tokenSource = nil
+	err := run(t, e, "run", "inspect", srv.URL+"/runs/11111111-1111-1111-1111-111111111111")
+	if err == nil || !strings.Contains(err.Error(), "?t=") {
+		t.Fatalf("err = %v, want the missing-token refusal", err)
+	}
+}
+
+// TestRunInspectCapturedStdoutStillWritesFiles: an agent captures stdout, which auto-selects JSON for
+// other verbs; inspect must still write the pair and print the placement block, never the raw bodies.
+func TestRunInspectCapturedStdoutStillWritesFiles(t *testing.T) {
+	srv := stubServer(t)
+	defer srv.Close()
+	e, out, _ := newTestEnv(t, srv, "")
+	e.tokenSource = nil
+	outDir := t.TempDir()
+	if err := run(t, e, "run", "inspect", srv.URL+"/s/shr_tok", "--out-dir", outDir); err != nil {
+		t.Fatalf("rp run inspect: %v", err)
+	}
+	if !strings.HasPrefix(out.String(), "kind: chat-session\nproject: kampadmin\n") || strings.Contains(out.String(), "shr_run_a") {
+		t.Fatalf("stdout = %q, want the placement block and no run credentials", out.String())
+	}
+	if _, err := os.Stat(filepath.Join(outDir, "session-session-9f8e.full.md")); err != nil {
+		t.Fatalf("full file not written: %v", err)
+	}
+}
+
+// TestRunInspectRefusesForeignHost: a non-ReplyPen host could invent a project and steer the router.
+func TestRunInspectRefusesForeignHost(t *testing.T) {
+	srv := stubServer(t)
+	defer srv.Close()
+	e, _, _ := newTestEnv(t, srv, "table")
+	e.tokenSource = nil
+	err := run(t, e, "run", "inspect", "https://evil.example/s/shr_secret")
+	if err == nil || !strings.Contains(err.Error(), "not a ReplyPen host") || strings.Contains(err.Error(), "shr_secret") {
+		t.Fatalf("err = %v, want a token-free foreign-host refusal", err)
+	}
+}
+
+// TestRunInspectRedactsTokenInTransportError: a connection failure wraps the request URL; the token
+// must not reach the terminal or an agent log.
+func TestRunInspectRedactsTokenInTransportError(t *testing.T) {
+	srv := stubServer(t)
+	e, _, _ := newTestEnv(t, srv, "table")
+	e.tokenSource = nil
+	base := srv.URL
+	srv.Close()
+	for _, link := range []string{base + "/s/shr_secret", base + "/runs/11111111-1111-1111-1111-111111111111?t=shr_secret"} {
+		err := run(t, e, "run", "inspect", link)
+		if err == nil || strings.Contains(err.Error(), "shr_secret") {
+			t.Fatalf("%s: err = %v, want a failure without the token", link, err)
+		}
+	}
+}
+
+// TestRunInspectRenderedErrorsCarryNoToken goes through the real renderer: an envelope-less 404 keeps
+// the request path on APIError, which the terminal and JSON reporters print directly.
+func TestRunInspectRenderedErrorsCarryNoToken(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "nope", http.StatusNotFound)
+	}))
+	defer srv.Close()
+	for _, mode := range []string{"table", "json"} {
+		for _, link := range []string{srv.URL + "/s/shr_secret", srv.URL + "/runs/11111111-1111-1111-1111-111111111111?t=shr_secret"} {
+			e, out, errb := newTestEnv(t, srv, mode)
+			e.tokenSource = nil
+			err := run(t, e, "run", "inspect", link)
+			if err == nil {
+				t.Fatalf("%s %s: want an error", mode, link)
+			}
+			reportCommandError(e, err)
+			if got := out.String() + errb.String(); strings.Contains(got, "shr_secret") || got == "" {
+				t.Fatalf("%s %s: rendered error leaks the token or is empty:\n%s", mode, link, got)
+			}
+		}
 	}
 }

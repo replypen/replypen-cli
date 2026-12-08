@@ -55,12 +55,15 @@ func (c *Client) SharedTranscript(ctx context.Context, token string) (*SharedTra
 	return fetchBoth[SharedTranscript](ctx, c, http.MethodGet, SharedTranscriptPath(token), nil)
 }
 
-// SharedSession is the ThreadTrace envelope of GET /api/v1/shared/sessions/{token}/runs plus the two
+// SharedSession is the ThreadTrace envelope of GET /api/v1/shared/sessions/{token}/runs plus the
 // session-only fields.
 type SharedSession struct {
 	ThreadTrace
 	SessionID string `json:"session_id,omitempty"`
 	Title     string `json:"title,omitempty"`
+	// Project + Tenant are slugs: where the conversation lives, so a reader's agent can place it.
+	Project string `json:"project,omitempty"`
+	Tenant  string `json:"tenant,omitempty"`
 }
 
 // SharedTranscript is GET /s/{token}/transcript. Messages mirror the host's chat.MessageWire.
