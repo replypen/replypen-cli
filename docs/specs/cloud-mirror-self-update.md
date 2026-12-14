@@ -45,7 +45,7 @@ bootstrap; every session runs the newest published rc.
 - Clean `ubuntu:24.04` container (colima) with github.com blocked via /etc/hosts: run setup.sh → rc = latest;
   then run rc_bootstrap.sh with `CLAUDE_CODE_REMOTE=true` and a fake old rc binary on PATH → it self-updates.
 - `rc self update --check` locally: github path still works; with `RC_RELEASE_MIRROR` set: mirror path.
-- `check_mirror.sh` ok in both repos; commit per repo, push (kampadmin branch kampadmin_v3, kampkompas main,
+- `check_mirror.sh` ok in both repos; commit per repo, push (kampadmin branch main, kampkompas main,
   rootcause-cli main + tag).
 
 ## Report back
