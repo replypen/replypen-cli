@@ -133,6 +133,15 @@ func renderDraftLine(w io.Writer, d client.RunAttributionDraft, alwaysOrigin boo
 	if d.SentWith != "" {
 		_, _ = fmt.Fprintf(w, " (sent with %s)", oneLine(d.SentWith))
 	}
+	if d.ExternalDraftID != "" {
+		_, _ = fmt.Fprintf(w, " mailbox=%s", d.ExternalDraftID)
+		if d.PlacedMessageID != "" {
+			_, _ = fmt.Fprintf(w, " placed-version=%s", d.PlacedMessageID)
+		}
+		if d.PlacedInPlace {
+			_, _ = fmt.Fprint(w, " (written into the owner's own draft)")
+		}
+	}
 	_, _ = fmt.Fprintln(w)
 }
 

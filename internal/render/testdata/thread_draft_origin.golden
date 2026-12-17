@@ -9,6 +9,7 @@ Pipeline (11111111-aaaa): outbound message (originated via the API / partner), n
 
 Drafts (11111111-aaaa):
   draft d-orig [sent] origin=originate → sent message m-sent (sent with Superhuman Desktop)
+  draft d-live [placed] origin=originate mailbox=r-42 placed-version=m-placed (written into the owner's own draft)
 
 No run was enqueued for this channel thread.
 

@@ -69,6 +69,14 @@ type RunAttributionDraft struct {
 	// SentWith is the mail app the human sent from (stored X-Mailer/User-Agent); thread-level drafts only,
 	// and only Gmail/IMAP mailboxes carry it.
 	SentWith string `json:"sent_with,omitempty"`
+	// Provider identity, thread-level drafts only (older servers omit it): the mailbox draft id
+	// (Gmail "r…", empty once retired), the message version ReplyPen placed (a different live version =
+	// the owner edited it), and whether it was written into the owner's own open reply.
+	RunID           string `json:"run_id,omitempty"`
+	ExternalDraftID string `json:"external_draft_id,omitempty"`
+	PlacedMessageID string `json:"placed_message_id,omitempty"`
+	PlacedInPlace   bool   `json:"placed_in_place,omitempty"`
+	PlacedAt        string `json:"placed_at,omitempty"`
 }
 
 type RunAttributionFeedback struct {
