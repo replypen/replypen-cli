@@ -40,7 +40,70 @@ a brand-new DSN shows up once you annotate it: ` + "`rp project database set <PR
 		withDSNHint(databaseSetCmd(e)),
 		newDatabaseControlsCmd(e),
 		newDatabasePreviewCmd(e),
+		newDatabaseCheckCmd(e),
 	)
+	return cmd
+}
+
+// newDatabaseCheckCmd: `rp project database check [<dsn>] --drop t.c --rename t.a=b` over GET
+// /api/v1/databases/check. Read-only, config:read: a system-of-record developer runs it before a
+// migration without the ReplyPen repo. Exit 0 clean, 1 references or missing names, 5 incomplete.
+func newDatabaseCheckCmd(e *env) *cobra.Command {
+	var drops, renames []string
+	cmd := &cobra.Command{
+		Use:   "check [<dsn>]",
+		Short: "Before dropping/renaming a table or column: list what in ReplyPen names it; exits 1 when something does",
+		Long: `Before a migration drops or renames a table or column, list every place ReplyPen names it:
+project settings (the PII directory mapping), database controls (scope manifest: tables, columns,
+via/row filters, column expressions, masked-fields SQL), PII columns, principal manifest SQL, and the
+brain and mirror code ReplyPen runs (.py/.sql/.sh and yaml/toml/json, as a run sees it: hidden files
+never match), as file:line. Config fields are "exact"; config SQL and code
+are "likely" (the table named within 15 lines of the column); a column with its table further away in
+the file is "uncertain": listed to read, not counted.
+
+It also checks the CURRENT config against the live schema, so it explains an outage after a drop too.
+Read-only; needs config:read on the project (any member). Identifiers and locations only.
+
+  rp --project kampadmin project database check --drop people.city_manual
+  rp --project kampadmin project database check KAMPADMIN_PROD_DSN --drop people.email --rename people.a=b
+
+Exit 0 = no exact/likely reference and the live schema has every configured name; 1 = references or
+missing names (listed); 5 = a live schema or the source scan could not be completed. -o json passes the
+raw rows through.`,
+		Args: cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			dsn := ""
+			if len(args) == 1 {
+				dsn = args[0]
+			}
+			c, err := e.newClient()
+			if err != nil {
+				return err
+			}
+			resp, raw, err := c.DatabaseCheck(e.ctx(), dsn, drops, renames, e.scopeProject())
+			if err != nil {
+				return err
+			}
+			if e.jsonOut() {
+				if err := e.renderJSONInline(raw); err != nil {
+					return err
+				}
+			} else {
+				render.DatabaseCheck(e.out, resp)
+			}
+			if resp.Blocking() {
+				silenceUsage(cmd)
+				return &commandError{code: exitUsage, name: "REFERENCES_FOUND", silent: true, message: "references or missing names found"}
+			}
+			if !resp.Complete() {
+				silenceUsage(cmd)
+				return &commandError{code: exitServer, name: "CHECK_INCOMPLETE", silent: true, message: "a live schema or the source scan could not be completed"}
+			}
+			return nil
+		},
+	}
+	cmd.Flags().StringArrayVar(&drops, "drop", nil, "table.column (or table) the migration drops; repeatable")
+	cmd.Flags().StringArrayVar(&renames, "rename", nil, "table.old=new (or old_table=new_table) the migration renames; repeatable")
 	return cmd
 }
 

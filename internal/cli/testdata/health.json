@@ -95,5 +95,13 @@
       "reason": "sent_content_mismatch",
       "count": 1
     }
+  ],
+  "thread_errors": [
+    {
+      "tenant": "lbv",
+      "error": "pii scan before the AI step failed: pii seed: pii directory read failed: schema drift: KAMPADMIN_PROD_DSN has no column \"city_manual\", named by privacy.patient_directory.columns.city",
+      "count": 9,
+      "last_at": "2026-12-15T09:00:00Z"
+    }
   ]
 }

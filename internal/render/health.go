@@ -60,7 +60,7 @@ func HealthVerdict(h *client.HealthResponse, now time.Time) bool {
 			return false
 		}
 	}
-	return len(h.PIIWithheld) == 0
+	return len(h.PIIWithheld) == 0 && len(h.ThreadErrors) == 0
 }
 
 // Health renders the rolled-up health report and returns healthy=false when ANY section is unhealthy
@@ -207,6 +207,18 @@ func Health(w io.Writer, h *client.HealthResponse, now time.Time) (healthy bool)
 		}
 	} else {
 		_, _ = fmt.Fprintln(w, "  ok — no cells withheld")
+	}
+
+	// 8. Threads stopped before a run existed — a pre-run step (the PII scan) refused; a configured column
+	// the system of record dropped lands here. No run row, so the dead-letter list above stays empty.
+	_, _ = fmt.Fprintf(w, "\nThreads stopped before a run (last %dh) — %d group(s)\n", h.WindowHours, len(h.ThreadErrors))
+	if len(h.ThreadErrors) > 0 {
+		unhealthy = true
+		for _, row := range h.ThreadErrors {
+			_, _ = fmt.Fprintf(w, "  ! %s: %d× %s (last %s)\n", followUpTenant(row.Tenant), row.Count, row.Error, row.LastAt)
+		}
+	} else {
+		_, _ = fmt.Fprintln(w, "  ok — no thread stopped before its run")
 	}
 
 	// The DB surface can't see the CloudWatch alert/config-sanity inputs health.py also checks.

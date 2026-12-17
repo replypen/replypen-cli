@@ -648,6 +648,7 @@ help using `go test ./internal/cli -update`.
 | `rp project corpus ls` | List exports (id, kind, format, status, items, truncated, created/completed) |
 | `rp project corpus mine-settings` | Mine a completed harvest for persona/triage setting proposals |
 | `rp project corpus` | Read mailbox exports (harvest/survey/templates) |
+| `rp project database check` | Before dropping/renaming a table or column: list what in ReplyPen names it; exits 1 when something does |
 | `rp project database controls get` | Show a database's controls |
 | `rp project database controls set` | Change a database's controls (JSON object or k=v pairs; sparse) |
 | `rp project database controls` | Read or change a database's access controls |

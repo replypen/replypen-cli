@@ -87,6 +87,15 @@ type HealthPIIWithheld struct {
 	Runs       int64  `json:"runs"`
 }
 
+// HealthThreadError is one group of mail threads that stopped in status error before a run existed
+// (a pre-run step such as the PII scan failed): a dead-letter list cannot see them.
+type HealthThreadError struct {
+	Tenant string `json:"tenant,omitempty"`
+	Error  string `json:"error"`
+	Count  int64  `json:"count"`
+	LastAt string `json:"last_at,omitempty"`
+}
+
 // HealthResponse is GET /api/v1/health — the RAW health inputs; the CLI decides healthy/unhealthy.
 type HealthResponse struct {
 	WindowHours               int                            `json:"window_hours"`
@@ -98,4 +107,5 @@ type HealthResponse struct {
 	DeadLettered              []HealthDeadLetter             `json:"dead_lettered"`
 	FollowUpSubjectMissing    []HealthFollowUpSubjectMissing `json:"follow_up_subject_missing"`
 	PIIWithheld               []HealthPIIWithheld            `json:"pii_withheld"`
+	ThreadErrors              []HealthThreadError            `json:"thread_errors"`
 }

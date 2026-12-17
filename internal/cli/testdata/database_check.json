@@ -1,0 +1,40 @@
+{
+  "project": "kampadmin",
+  "targets": [
+    {
+      "table": "people",
+      "column": "email"
+    }
+  ],
+  "references": [
+    {
+      "target": "people.email",
+      "source": "settings",
+      "dsn_env": "KAMPADMIN_PROD_DSN",
+      "location": "privacy.patient_directory.columns.email",
+      "certainty": "exact"
+    },
+    {
+      "target": "people.email",
+      "source": "mirror",
+      "location": "kampadmin-replypen-common/skills/records/lib.py:42",
+      "certainty": "likely"
+    }
+  ],
+  "sources_truncated": 3,
+  "missing": [
+    {
+      "target": "people.city_manual",
+      "source": "settings",
+      "dsn_env": "KAMPADMIN_PROD_DSN",
+      "location": "privacy.patient_directory.columns.city",
+      "certainty": "exact"
+    }
+  ],
+  "live": [
+    {
+      "dsn_env": "KAMPADMIN_PROD_DSN",
+      "checked": true
+    }
+  ]
+}

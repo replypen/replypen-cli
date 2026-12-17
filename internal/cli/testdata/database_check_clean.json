@@ -1,0 +1,25 @@
+{
+  "project": "kampadmin",
+  "targets": [
+    {
+      "table": "people",
+      "column": "city_manual"
+    }
+  ],
+  "references": [
+    {
+      "target": "people.city_manual",
+      "source": "mirror",
+      "location": "kampadmin-replypen-common/skills/records/scripts/versions_to_md.py:133",
+      "certainty": "uncertain"
+    }
+  ],
+  "sources_truncated": 0,
+  "missing": [],
+  "live": [
+    {
+      "dsn_env": "KAMPADMIN_PROD_DSN",
+      "checked": true
+    }
+  ]
+}

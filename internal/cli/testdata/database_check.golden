@@ -1,0 +1,11 @@
+Project kampadmin · every database
+
+References to the planned change — 2
+  ! exact  people.email  settings: privacy.patient_directory.columns.email  (KAMPADMIN_PROD_DSN)
+  ! likely people.email  mirror: kampadmin-replypen-common/skills/records/lib.py:42  (database not recorded)
+  … 3 more source line(s) not listed
+
+Current config vs live schema — 1 missing
+  ! people.city_manual gone from KAMPADMIN_PROD_DSN, named by settings: privacy.patient_directory.columns.city
+
+Fix each reference in ReplyPen (project settings / database controls / brain) before the drop; a config change is never automatic.

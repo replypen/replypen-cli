@@ -1313,6 +1313,16 @@ func registerConfigSurfaceStubs(t *testing.T, mux *http.ServeMux) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write(fixture(t, "databases.json"))
 	})
+	// database check: a city_manual drop is clean, anything else has references.
+	mux.HandleFunc("GET /api/v1/databases/check", func(w http.ResponseWriter, r *http.Request) {
+		requireAuth(t, r)
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Query().Get("drop") == "people.city_manual" {
+			_, _ = w.Write(fixture(t, "database_check_clean.json"))
+			return
+		}
+		_, _ = w.Write(fixture(t, "database_check.json"))
+	})
 	mux.HandleFunc("GET /api/v1/databases/{dsn}", func(w http.ResponseWriter, r *http.Request) {
 		requireAuth(t, r)
 		if r.PathValue("dsn") == "controls" {

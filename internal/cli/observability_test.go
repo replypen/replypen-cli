@@ -757,3 +757,24 @@ func TestRunListEnvelopeFilters(t *testing.T) {
 		t.Fatalf("missing thread hint on stderr: %q", got)
 	}
 }
+
+// TestDatabaseCheck pins the schema-change check: references exit 1 with every location listed; a clean
+// drop exits 0.
+func TestDatabaseCheck(t *testing.T) {
+	srv := stubServer(t)
+	defer srv.Close()
+	e, out, _ := newTestEnv(t, srv, "table")
+	err := run(t, e, "project", "database", "check", "--drop", "people.email")
+	if exitCodeFor(err) != exitUsage {
+		t.Fatalf("references found: exit = %d (%v), want %d", exitCodeFor(err), err, exitUsage)
+	}
+	assertGolden(t, "database_check.golden", out.String())
+
+	e, out, _ = newTestEnv(t, srv, "table")
+	if err := run(t, e, "project", "database", "check", "--drop", "people.city_manual"); err != nil {
+		t.Fatalf("clean drop: %v", err)
+	}
+	if !strings.Contains(out.String(), "nothing in ReplyPen names it") || !strings.Contains(out.String(), "versions_to_md.py:133") {
+		t.Errorf("clean output:\n%s", out.String())
+	}
+}

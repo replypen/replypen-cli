@@ -22,6 +22,9 @@ Follow-up subjects (last 7d) — 3 missing
 Data withheld from the model (proxy fail-closed, last 24h) — 0 column(s)
   ok — no cells withheld
 
+Threads stopped before a run (last 24h) — 1 group(s)
+  ! tenant lbv: 9× pii scan before the AI step failed: pii seed: pii directory read failed: schema drift: KAMPADMIN_PROD_DSN has no column "city_manual", named by privacy.patient_directory.columns.city (last 2026-12-15T09:00:00Z)
+
 note: alert + 'token source disabled' log inputs are not in this DB-backed view — check logs (support skill) for those.
 
 UNHEALTHY
