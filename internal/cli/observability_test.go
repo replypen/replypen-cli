@@ -759,7 +759,7 @@ func TestRunListEnvelopeFilters(t *testing.T) {
 }
 
 // TestDatabaseCheck pins the schema-change check: references exit 1 with every location listed; a clean
-// drop exits 0.
+// drop exits 0, stale fail-safe names listed but not counted.
 func TestDatabaseCheck(t *testing.T) {
 	srv := stubServer(t)
 	defer srv.Close()
@@ -774,7 +774,8 @@ func TestDatabaseCheck(t *testing.T) {
 	if err := run(t, e, "project", "database", "check", "--drop", "people.city_manual"); err != nil {
 		t.Fatalf("clean drop: %v", err)
 	}
-	if !strings.Contains(out.String(), "nothing in ReplyPen names it") || !strings.Contains(out.String(), "versions_to_md.py:133") {
+	if !strings.Contains(out.String(), "nothing in ReplyPen names it") || !strings.Contains(out.String(), "versions_to_md.py:133") ||
+		!strings.Contains(out.String(), "Stale, fail-safe; keep or remove after review (1, not counted)") || !strings.Contains(out.String(), "users.password absent from") {
 		t.Errorf("clean output:\n%s", out.String())
 	}
 }

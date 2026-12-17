@@ -61,13 +61,15 @@ never match), as file:line. Config fields are "exact"; config SQL and code
 are "likely" (the table named within 15 lines of the column); a column with its table further away in
 the file is "uncertain": listed to read, not counted.
 
-It also checks the CURRENT config against the live schema, so it explains an outage after a drop too.
+It also checks the CURRENT config against the live schema, so it explains an outage after a drop too:
+"missing" names a run needs (PII directory mapping, included tables/columns, column expressions);
+"stale, fail-safe" names in exclusion, hide or masking lists are listed, not counted.
 Read-only; needs config:read on the project (any member). Identifiers and locations only.
 
   rp --project kampadmin project database check --drop people.city_manual
   rp --project kampadmin project database check KAMPADMIN_PROD_DSN --drop people.email --rename people.a=b
 
-Exit 0 = no exact/likely reference and the live schema has every configured name; 1 = references or
+Exit 0 = no exact/likely reference and the live schema has every name a run needs; 1 = references or
 missing names (listed); 5 = a live schema or the source scan could not be completed. -o json passes the
 raw rows through.`,
 		Args: cobra.MaximumNArgs(1),

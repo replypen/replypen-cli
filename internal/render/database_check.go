@@ -65,10 +65,17 @@ func DatabaseCheck(w io.Writer, r *client.DatabaseCheckResponse) (clean bool) {
 		}
 	}
 	if len(r.Missing) == 0 && unchecked == 0 {
-		_, _ = fmt.Fprintln(w, "  ok — every configured table and column exists")
+		_, _ = fmt.Fprintln(w, "  ok — no name a run needs is missing")
 	}
 	for _, m := range r.Missing {
 		_, _ = fmt.Fprintf(w, "  ! %s gone from %s, named by %s: %s\n", m.Target, m.DSNEnv, m.Source, m.Location)
+	}
+	if len(r.Warnings) > 0 {
+		_, _ = fmt.Fprintf(w, "\nStale, fail-safe; keep or remove after review (%d, not counted)\n", len(r.Warnings))
+		_, _ = fmt.Fprintln(w, "  a rename is not guarded under its new name: check where the data moved")
+		for _, m := range r.Warnings {
+			_, _ = fmt.Fprintf(w, "  ~ %s absent from %s, named by %s: %s\n", m.Target, m.DSNEnv, m.Source, m.Location)
+		}
 	}
 
 	if r.Blocking() {

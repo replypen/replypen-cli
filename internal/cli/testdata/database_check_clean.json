@@ -16,6 +16,15 @@
   ],
   "sources_truncated": 0,
   "missing": [],
+  "warnings": [
+    {
+      "target": "users.password",
+      "source": "scope_manifest",
+      "dsn_env": "KAMPADMIN_PROD_DSN",
+      "location": "scope_manifest.KAMPADMIN_PROD_DSN.table_rules.users.exclude_columns",
+      "certainty": "exact"
+    }
+  ],
   "live": [
     {
       "dsn_env": "KAMPADMIN_PROD_DSN",

@@ -40,9 +40,13 @@ type DatabaseCheckResponse struct {
 	References       []DatabaseCheckRef    `json:"references"`
 	SourcesTruncated int                   `json:"sources_truncated"`
 	// SourcesIncomplete: the server's source scan ran out of time or skipped a repository.
-	SourcesIncomplete bool                `json:"sources_incomplete,omitempty"`
-	Missing           []DatabaseCheckRef  `json:"missing"`
-	Live              []DatabaseCheckLive `json:"live"`
+	SourcesIncomplete bool `json:"sources_incomplete,omitempty"`
+	// Missing: configured names a run needs that the live schema lacks (blocking).
+	Missing []DatabaseCheckRef `json:"missing"`
+	// Warnings: absent names a run tolerates (exclusion, hide, masking entries): stale, fail-safe, never
+	// blocking.
+	Warnings []DatabaseCheckRef  `json:"warnings"`
+	Live     []DatabaseCheckLive `json:"live"`
 }
 
 // DatabaseCheck asks what ReplyPen names among drops ("table.col" / "table") and renames
@@ -69,7 +73,7 @@ func (c *Client) DatabaseCheck(ctx context.Context, dsn string, drops, renames [
 }
 
 // Blocking reports whether the check found something to fix first: an exact or likely reference, or a
-// configured name the live schema lacks.
+// configured name a run needs that the live schema lacks. Warnings never block.
 func (r *DatabaseCheckResponse) Blocking() bool {
 	if len(r.Missing) > 0 {
 		return true
