@@ -72,11 +72,27 @@ func BudgetCredits(w io.Writer, b *client.BudgetCredits) {
 	for _, t := range b.Totals {
 		_, _ = fmt.Fprintf(tw, "%s\t%s\t%s %.2f\t$%.2f\t%d\n", t.Month, t.Tenant, t.Currency, t.Amount, t.CreditUSD, t.Purchases)
 	}
-	_, _ = fmt.Fprintln(tw, "\nAT\tTENANT\tLLM COST\tFACTOR\tDISCOUNT\tTO INVOICE\tBY\tNOTE")
+	_, _ = fmt.Fprintln(tw, "\nID\tMONTH\tTENANT\tLLM COST\tFACTOR\tDISCOUNT\tTO INVOICE\tBY\tNOTE")
 	for _, c := range b.Credits {
-		_, _ = fmt.Fprintf(tw, "%s\t%s\t$%.2f\tx%g\t%d%%\t%s %.2f\t%s %s\t%s\n", c.At, c.Tenant, c.CreditUSD, c.CreditFactor, c.DiscountPercent, c.Currency, c.Amount, c.By.Kind, c.By.ExternalID, c.Note)
+		discount, note := fmt.Sprintf("%d%%", c.DiscountPercent), c.Note
+		if c.AgreedAmount != nil {
+			discount = "agreed (~" + discount + ")"
+		}
+		if c.Voided != nil {
+			note = strings.TrimSpace("VOIDED " + c.Voided.At + " (" + c.Voided.Note + ") " + note)
+		}
+		_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t$%.2f\tx%g\t%s\t%s %.2f\t%s %s\t%s\n", c.ID, c.Month, c.Tenant, c.CreditUSD, c.CreditFactor, discount, c.Currency, c.Amount, c.By.Kind, c.By.ExternalID, note)
 	}
 	_ = tw.Flush()
+}
+
+// VoidedBudgetCredit says what a void took out of the month.
+func VoidedBudgetCredit(w io.Writer, v *client.VoidedBudgetCredit) {
+	if v.AlreadyVoided {
+		_, _ = fmt.Fprintf(w, "%s was already voided; nothing changed\n", v.ID)
+		return
+	}
+	_, _ = fmt.Fprintf(w, "voided %s: %s %s no longer owes %s %.2f, limit -$%.2f for that month\n", v.ID, v.Tenant, v.Month, v.Currency, v.Amount, v.CreditUSD)
 }
 
 func budgetResetDate(raw string) string {

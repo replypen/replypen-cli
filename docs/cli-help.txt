@@ -1177,7 +1177,9 @@ Available Commands:
   get         Show a tenant's monthly AI limit and this month's usage
   set         Set (or create) a tenant's monthly AI limit as an absolute USD amount
   add         Raise (or with a negative amount, lower) a tenant's monthly AI limit by USD
-  grant       Give a tenant extra AI credit for the running month, free unless --discount says otherwise
+  grant       Add extra AI credit for one month: free, at a --discount, or at the exact --price agreed
+  correct     Correct one extra-credit row: what you don't name stays, the old row stays listed as voided
+  void        Remove one extra-credit row from the limit and the invoice; it stays listed as voided
   factor      Show or set what customers pay for extra AI credit per unit of LLM cost (project-wide)
   credits     List the extra monthly AI credit bought or granted (who, when, amount to invoice, totals)
 
@@ -1264,18 +1266,70 @@ Global Flags:
       --tenant string    override the login tenant where supported (default: RC_TENANT)
 
 $ rp project tenant budget grant --help
-The credit comes on top of the monthly limit and expires with the month; the limit itself stays. It is
-listed by `credits` at its normal price minus the discount. Repeating the same command adds nothing:
-a second grant needs another amount or note.
+The credit comes on top of the monthly limit and expires with its month; the limit itself stays. Give
+the running month or one of the next 12: an agreement for several months is one grant per month.
+`credits` lists it with the amount to invoice. Repeating the same command adds nothing: a second
+grant needs another amount or note. Fix a mistake with `correct` or `void`.
 
 Usage:
   rp project tenant budget grant <slug> --usd <amount> --month <YYYY-MM> --note <why> [flags]
 
+Examples:
+  # EUR 150 for January, covering $81.08 of LLM cost
+  rp project tenant budget grant acme --usd 81.08 --price 150 --month 2027-01 --note "agreed by mail"
+
 Flags:
-      --discount int   percent of the price that is waived, 0 to 100 (default 100)
-      --month string   the running budget month, YYYY-MM; any other month is refused
+      --discount int   percent of the list price that is waived, 0 to 100 (default 100 = free)
+      --month string   budget month, YYYY-MM: the running one or one of the next 12
       --note string    why, for whoever reads the billing list
+      --price factor   exact amount to invoice in EUR, at most the list price (--usd x factor)
       --usd float      credit in USD of LLM cost (what the limit gains), at most 2 decimals
+
+Global Flags:
+      --no-preview       write large output artifacts but omit head/tail previews
+      --out-dir string   directory for large output artifacts (default: RC_OUTPUT_DIR or .replypen/output)
+  -o, --output string    output format: json|table (default: auto-detect)
+      --profile string   token profile to use (default: RC_PROFILE, else auto — the brain in the current directory, else "default")
+      --project string   scope the request to one project by name or id (default: RC_PROJECT; requires an all-projects token, unless the checkout's .replypen.toml binds that project via [[also]])
+      --raw-output       disable progressive output spill and print full payloads to stdout
+      --scope string     force request routing: project|tenant. "project" clears any resolved tenant (--tenant, a brain checkout, or a tenant-bound login) so a tenant-capable command hits the project route; "tenant" requires a resolvable tenant. With a tenant-pinned token, --scope project routes to the project and the server returns 403 — the flag controls routing, not authorization.
+      --tenant string    override the login tenant where supported (default: RC_TENANT)
+
+$ rp project tenant budget correct --help
+Takes the id from `credits`. The new row keeps the month and factor of the old one, also when that month
+is over, and replaces it in one step: the limit never dips and nothing is invoiced twice. Lowering --usd
+so far that the tenant stops at once is refused unless you add --allow-pause.
+
+Usage:
+  rp project tenant budget correct <credit-id> --note <why> [flags]
+
+Flags:
+      --allow-pause    go ahead when this stops the tenant's AI at once
+      --discount int   new percent of the list price that is waived, 0 to 100 (default: as it was)
+      --note string    why, stored on the new row and on the voided one
+      --price factor   exact amount to invoice in EUR, at most the list price (--usd x factor)
+      --usd float      new credit in USD of LLM cost (default: as it was)
+
+Global Flags:
+      --no-preview       write large output artifacts but omit head/tail previews
+      --out-dir string   directory for large output artifacts (default: RC_OUTPUT_DIR or .replypen/output)
+  -o, --output string    output format: json|table (default: auto-detect)
+      --profile string   token profile to use (default: RC_PROFILE, else auto — the brain in the current directory, else "default")
+      --project string   scope the request to one project by name or id (default: RC_PROJECT; requires an all-projects token, unless the checkout's .replypen.toml binds that project via [[also]])
+      --raw-output       disable progressive output spill and print full payloads to stdout
+      --scope string     force request routing: project|tenant. "project" clears any resolved tenant (--tenant, a brain checkout, or a tenant-bound login) so a tenant-capable command hits the project route; "tenant" requires a resolvable tenant. With a tenant-pinned token, --scope project routes to the project and the server returns 403 — the flag controls routing, not authorization.
+      --tenant string    override the login tenant where supported (default: RC_TENANT)
+
+$ rp project tenant budget void --help
+Takes the id from `credits`. Refused when it would stop the tenant at once, with the usage before and
+after; add --allow-pause to do it anyway. Repeating it changes nothing.
+
+Usage:
+  rp project tenant budget void <credit-id> --note <why> [flags]
+
+Flags:
+      --allow-pause   go ahead when this stops the tenant's AI at once
+      --note string   why, kept on the voided row
 
 Global Flags:
       --no-preview       write large output artifacts but omit head/tail previews
@@ -1307,8 +1361,9 @@ Global Flags:
 
 $ rp project tenant budget credits --help
 Every purchase made in the embedded chat and every `grant`, newest first, plus totals per tenant and
-month: what to invoice, after discounts. Covers sibling projects that share the limit. `by` is the
-buyer's id in your own app, or the ReplyPen user who granted it.
+month: what to invoice, after discounts and agreed prices. Voided rows stay listed at 0, outside the
+totals. Covers sibling projects that share the limit. `by` is the buyer's id in your own app, or the
+ReplyPen user who granted it. `correct` and `void` take the row's id.
 
 Usage:
   rp project tenant budget credits [slug] [flags]

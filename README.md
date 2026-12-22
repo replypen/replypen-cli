@@ -751,12 +751,14 @@ help using `go test ./internal/cli -update`.
 | `rp project site` | ReplyPen-hosted websites (--tenant for a tenant's site) |
 | `rp project tenant add` | Create a tenant |
 | `rp project tenant budget add` | Raise (or with a negative amount, lower) a tenant's monthly AI limit by USD |
+| `rp project tenant budget correct` | Correct one extra-credit row: what you don't name stays, the old row stays listed as voided |
 | `rp project tenant budget credits` | List the extra monthly AI credit bought or granted (who, when, amount to invoice, totals) |
 | `rp project tenant budget factor` | Show or set what customers pay for extra AI credit per unit of LLM cost (project-wide) |
 | `rp project tenant budget get` | Show a tenant's monthly AI limit and this month's usage |
-| `rp project tenant budget grant` | Give a tenant extra AI credit for the running month, free unless --discount says otherwise |
+| `rp project tenant budget grant` | Add extra AI credit for one month: free, at a --discount, or at the exact --price agreed |
 | `rp project tenant budget ls` | List every tenant's monthly AI limit and this month's usage |
 | `rp project tenant budget set` | Set (or create) a tenant's monthly AI limit as an absolute USD amount |
+| `rp project tenant budget void` | Remove one extra-credit row from the limit and the invoice; it stays listed as voided |
 | `rp project tenant budget` | List, create or change tenants' monthly AI limits in USD (project admins) |
 | `rp project tenant get` | Show one tenant |
 | `rp project tenant ls` | List tenants |

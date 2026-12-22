@@ -43,14 +43,17 @@ func (c *Client) PatchTenantBudgetLimit(ctx context.Context, project, tenant str
 	return fetchBoth[TenantBudgetLimit](ctx, c, http.MethodPatch, path, patch)
 }
 
-// TenantBudgetGrant is POST …/ai-budget/credits: credit for the running month at a discount (100 = free).
-// The same RequestID grants once, so a lost answer is safe to repeat.
+// TenantBudgetGrant is POST …/ai-budget/credits: credit for one month at a discount (100 = free) or an exact
+// agreed price, exactly one of the two. The same RequestID grants once, so a lost answer is safe to repeat.
 type TenantBudgetGrant struct {
-	CreditUSD       float64 `json:"credit_usd"`
-	DiscountPercent int     `json:"discount_percent"`
-	Note            string  `json:"note"`
-	Month           string  `json:"month"`
-	RequestID       string  `json:"request_id"`
+	CreditUSD       float64  `json:"credit_usd"`
+	DiscountPercent *int     `json:"discount_percent,omitempty"`
+	AgreedAmount    *float64 `json:"agreed_amount,omitempty"` // to invoice, EUR
+	Note            string   `json:"note"`
+	Month           string   `json:"month"`
+	RequestID       string   `json:"request_id"`
+	Replaces        string   `json:"replaces,omitempty"`    // the row this one corrects; the server voids it
+	AllowPause      bool     `json:"allow_pause,omitempty"` // accept that a correction stops the tenant now
 }
 
 func (c *Client) GrantTenantBudgetCredit(ctx context.Context, project, tenant string, grant TenantBudgetGrant) (*TenantBudgetLimit, json.RawMessage, error) {
@@ -59,6 +62,25 @@ func (c *Client) GrantTenantBudgetCredit(ctx context.Context, project, tenant st
 		return nil, nil, err
 	}
 	return fetchBoth[TenantBudgetLimit](ctx, c, http.MethodPost, path, grant)
+}
+
+// VoidedBudgetCredit is POST /api/v1/projects/{p}/ai-budgets/credits/{id}/void: what the void took out.
+type VoidedBudgetCredit struct {
+	ID            string  `json:"id"`
+	Month         string  `json:"month"`
+	Tenant        string  `json:"tenant"`
+	Amount        float64 `json:"amount"`
+	Currency      string  `json:"currency"`
+	CreditUSD     float64 `json:"credit_usd"`
+	AlreadyVoided bool    `json:"already_voided"`
+}
+
+func (c *Client) VoidBudgetCredit(ctx context.Context, project, id, note string, allowPause bool) (*VoidedBudgetCredit, json.RawMessage, error) {
+	path, err := projectTreePath(project, "", "/ai-budgets/credits/"+url.PathEscape(id)+"/void")
+	if err != nil {
+		return nil, nil, err
+	}
+	return fetchBoth[VoidedBudgetCredit](ctx, c, http.MethodPost, path, map[string]any{"note": note, "allow_pause": allowPause})
 }
 
 // ProjectBudgets is GET /api/v1/projects/{p}/ai-budgets: every non-archived tenant with its limit.
@@ -103,25 +125,34 @@ type BudgetCredits struct {
 		Purchases int     `json:"purchases"`
 		CreditUSD float64 `json:"credit_usd"` // LLM cost
 	} `json:"totals"`
-	Credits []struct {
-		ID        string  `json:"id"`
-		At        string  `json:"at"`
-		Month     string  `json:"month"`
-		Account   string  `json:"account"`
-		Project   string  `json:"project"`
-		Tenant    string  `json:"tenant"`
-		Amount    float64 `json:"amount"` // to invoice, after the discount
-		Currency  string  `json:"currency"`
-		CreditUSD float64 `json:"credit_usd"` // LLM cost
+	Credits []BudgetCredit `json:"credits"`
+}
 
-		CreditFactor    float64 `json:"credit_factor"`
-		DiscountPercent int     `json:"discount_percent"`
-		Note            string  `json:"note"`
-		By              struct {
-			Kind       string `json:"kind"`
-			ExternalID string `json:"external_id"`
-		} `json:"by"`
-	} `json:"credits"`
+// BudgetCredit is one ledger row.
+type BudgetCredit struct {
+	ID        string  `json:"id"`
+	At        string  `json:"at"`
+	Month     string  `json:"month"`
+	Account   string  `json:"account"`
+	Project   string  `json:"project"`
+	Tenant    string  `json:"tenant"`
+	Amount    float64 `json:"amount"` // to invoice; 0 once voided
+	Currency  string  `json:"currency"`
+	CreditUSD float64 `json:"credit_usd"` // LLM cost
+
+	CreditFactor    float64  `json:"credit_factor"`
+	DiscountPercent int      `json:"discount_percent"`        // rounded when AgreedAmount set the price
+	AgreedAmount    *float64 `json:"agreed_amount,omitempty"` // exact price agreed
+	Note            string   `json:"note"`
+	By              struct {
+		Kind       string `json:"kind"`
+		ExternalID string `json:"external_id"`
+	} `json:"by"`
+	Voided *struct {
+		At   string `json:"at"`
+		By   string `json:"by"`
+		Note string `json:"note"`
+	} `json:"voided,omitempty"`
 }
 
 // ListBudgetCredits filters by month (YYYY-MM) and tenant slug; empty = all.

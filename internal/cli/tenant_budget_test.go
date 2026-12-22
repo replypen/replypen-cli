@@ -92,6 +92,10 @@ func TestTenantBudgetGrant(t *testing.T) {
 	}
 	grant()
 	grant("--discount", "50")
+	// The id rp 1.100 sent for this grant: a retry after an upgrade must not bill twice.
+	if !strings.HasSuffix(bodies[0], `"request_id":"edddb3cc-1d71-85a7-ade1-d305232c8670"}`) {
+		t.Fatalf("request id changed shape: %s", bodies[0])
+	}
 	const want = `POST /api/v1/projects/kampadmin-support/tenants/heyo/ai-budget/credits {"credit_usd":40,"discount_percent":100,"note":"limit back to normal","month":"2026-12","request_id":"`
 	if !strings.HasPrefix(bodies[0], want) || bodies[0] != bodies[1] {
 		t.Fatalf("sent\n%s\n%s", bodies[0], bodies[1])
@@ -161,5 +165,91 @@ func TestTenantBudgetCredits(t *testing.T) {
 	}
 	if got != "GET /api/v1/projects/kampadmin-support/ai-budgets/credits" || !strings.Contains(out.String(), `"purchases"`) {
 		t.Fatalf("json: %s\n%s", got, out.String())
+	}
+}
+
+// An agreed price replaces the discount; correct sends only what changed over the row it replaces; void names its
+// row; the server's pause refusal comes back with the flag that accepts it.
+func TestTenantBudgetAgreementLifecycle(t *testing.T) {
+	const list = `{"totals":[],"credits":[
+		{"id":"c-new","month":"2027-01","account":"kampadmin:heyo","project":"kampadmin","tenant":"heyo-mail","amount":150,"currency":"EUR","credit_usd":81.08,"credit_factor":3,"discount_percent":38,"agreed_amount":150,"note":"deal","by":{"kind":"replypen_user","external_id":"op"}},
+		{"id":"c-old","month":"2026-12","project":"kampadmin-support","tenant":"heyo","amount":0,"currency":"EUR","credit_usd":40,"credit_factor":3,"discount_percent":50,"note":"first","by":{"kind":"replypen_user","external_id":"op"},"voided":{"at":"2026-12-22T10:00:00Z","by":"op","note":"typo"}}]}`
+	var posts []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			body := strings.TrimSpace(readBody(t, r))
+			posts = append(posts, r.URL.Path+" "+body)
+			if strings.HasSuffix(r.URL.Path, "/void") {
+				if strings.Contains(body, `"allow_pause":false`) {
+					w.WriteHeader(http.StatusConflict)
+					_, _ = w.Write([]byte(`{"error":{"code":"CREDIT_WOULD_PAUSE","message":"this would pause the tenant: usage goes from 64% to 100%"}}`))
+					return
+				}
+				_, _ = w.Write([]byte(`{"id":"c-new","month":"2027-01","tenant":"heyo","amount":150,"currency":"EUR","credit_usd":81.08,"already_voided":false}`))
+				return
+			}
+		}
+		switch {
+		case r.URL.Path == "/api/v1/whoami":
+			_, _ = w.Write([]byte(`{"project":{"name":"kampadmin-support"}}`))
+		case strings.HasSuffix(r.URL.Path, "/ai-budgets/credits"):
+			_, _ = w.Write([]byte(list))
+		case strings.HasSuffix(r.URL.Path, "/ai-budgets"):
+			_, _ = w.Write([]byte(`{"credit_factor":3,"tenants":[{"tenant":"other","account":"kampadmin:other"},{"tenant":"heyo","account":"kampadmin:heyo"}]}`))
+		default:
+			_, _ = w.Write([]byte(`{"metered":true,"account":"kampadmin:heyo","monthly_usd":68.92,"extra_usd":0,"used_percent":71,"resets_at":"2026-12-31T23:00:00Z","tenants":["kampadmin/heyo"]}`))
+		}
+	}))
+	defer srv.Close()
+	budget := func(args ...string) (string, error) {
+		e, out, _ := newTestEnv(t, srv, "table")
+		err := run(t, e, append([]string{"project", "tenant", "budget"}, args...)...)
+		return out.String(), err
+	}
+	const credits = "/api/v1/projects/kampadmin-support/tenants/heyo/ai-budget/credits "
+	for _, tc := range []struct {
+		args       []string
+		want, tail string
+	}{
+		{[]string{"grant", "heyo", "--usd", "81.08", "--price", "150", "--month", "2027-01", "--note", "deal"},
+			credits + `{"credit_usd":81.08,"agreed_amount":150,"note":"deal","month":"2027-01","request_id":"`, `"}`},
+		{[]string{"correct", "c-new", "--price", "140", "--note", "lower"},
+			credits + `{"credit_usd":81.08,"agreed_amount":140,"note":"lower","month":"2027-01","request_id":"`, `","replaces":"c-new"}`},
+		{[]string{"correct", "c-new", "--usd", "90", "--note", "more"},
+			credits + `{"credit_usd":90,"agreed_amount":150,"note":"more","month":"2027-01","request_id":"`, `","replaces":"c-new"}`},
+		{[]string{"correct", "c-new", "--discount", "0", "--note", "list price", "--allow-pause"},
+			credits + `{"credit_usd":81.08,"discount_percent":0,"note":"list price","month":"2027-01","request_id":"`, `","replaces":"c-new","allow_pause":true}`},
+		{[]string{"void", "c-new", "--note", "cancelled", "--allow-pause"},
+			`/api/v1/projects/kampadmin-support/ai-budgets/credits/c-new/void {"allow_pause":true,"note":"cancelled"}`, ""},
+	} {
+		posts = nil
+		out, err := budget(tc.args...)
+		if err != nil {
+			t.Fatalf("%v: %v", tc.args, err)
+		}
+		if len(posts) != 1 || !strings.HasPrefix(posts[0], tc.want) || !strings.HasSuffix(posts[0], tc.tail) {
+			t.Fatalf("%v sent %q\nwant %s…%s", tc.args, posts, tc.want, tc.tail)
+		}
+		if tc.args[0] == "void" && !strings.Contains(out, "no longer owes EUR 150.00") {
+			t.Fatalf("void output:\n%s", out)
+		}
+	}
+	posts = nil
+	for want, args := range map[string][]string{
+		"--allow-pause":       {"void", "c-new", "--note", "x"},
+		"no credit row c-404": {"correct", "c-404", "--price", "1", "--note", "x"},
+		"nothing to correct":  {"correct", "c-new", "--note", "x"},
+		"none of the others":  {"grant", "heyo", "--usd", "1", "--price", "1", "--discount", "5", "--month", "2027-01", "--note", "x"},
+	} {
+		if _, err := budget(args...); err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatalf("%v err = %v, want %q", args, err, want)
+		}
+	}
+	if len(posts) != 1 {
+		t.Fatalf("refused locally, yet sent %q", posts)
+	}
+	out, err := budget("credits")
+	if err != nil || !strings.Contains(out, "c-new") || !strings.Contains(out, "agreed (~38%)") || !strings.Contains(out, "VOIDED 2026-12-22T10:00:00Z (typo) first") {
+		t.Fatalf("credits: %v\n%s", err, out)
 	}
 }
