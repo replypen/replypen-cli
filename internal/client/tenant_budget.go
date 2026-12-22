@@ -43,6 +43,24 @@ func (c *Client) PatchTenantBudgetLimit(ctx context.Context, project, tenant str
 	return fetchBoth[TenantBudgetLimit](ctx, c, http.MethodPatch, path, patch)
 }
 
+// TenantBudgetGrant is POST …/ai-budget/credits: credit for the running month at a discount (100 = free).
+// The same RequestID grants once, so a lost answer is safe to repeat.
+type TenantBudgetGrant struct {
+	CreditUSD       float64 `json:"credit_usd"`
+	DiscountPercent int     `json:"discount_percent"`
+	Note            string  `json:"note"`
+	Month           string  `json:"month"`
+	RequestID       string  `json:"request_id"`
+}
+
+func (c *Client) GrantTenantBudgetCredit(ctx context.Context, project, tenant string, grant TenantBudgetGrant) (*TenantBudgetLimit, json.RawMessage, error) {
+	path, err := projectTreePath(project, tenant, "/ai-budget/credits")
+	if err != nil {
+		return nil, nil, err
+	}
+	return fetchBoth[TenantBudgetLimit](ctx, c, http.MethodPost, path, grant)
+}
+
 // ProjectBudgets is GET /api/v1/projects/{p}/ai-budgets: every non-archived tenant with its limit.
 type ProjectBudgets struct {
 	Tenants []TenantBudgetRow `json:"tenants"`
@@ -63,7 +81,7 @@ func (c *Client) ListProjectBudgets(ctx context.Context, project string) (*Proje
 }
 
 // BudgetCredits is GET /api/v1/projects/{p}/ai-budgets/credits: the extra monthly AI credit tenant admins
-// agreed to pay for. Field names match the server's tenantbudget.CreditReport.
+// agreed to pay for, or a project admin granted at a discount. Field names match the server's tenantbudget.CreditReport.
 type BudgetCredits struct {
 	Totals []struct {
 		Month     string  `json:"month"`
@@ -80,10 +98,13 @@ type BudgetCredits struct {
 		Account   string  `json:"account"`
 		Project   string  `json:"project"`
 		Tenant    string  `json:"tenant"`
-		Amount    float64 `json:"amount"`
+		Amount    float64 `json:"amount"` // to invoice, after the discount
 		Currency  string  `json:"currency"`
 		CreditUSD float64 `json:"credit_usd"`
-		By        struct {
+
+		DiscountPercent int    `json:"discount_percent"`
+		Note            string `json:"note"`
+		By              struct {
 			Kind       string `json:"kind"`
 			ExternalID string `json:"external_id"`
 		} `json:"by"`

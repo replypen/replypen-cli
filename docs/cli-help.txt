@@ -1177,7 +1177,8 @@ Available Commands:
   get         Show a tenant's monthly AI limit and this month's usage
   set         Set (or create) a tenant's monthly AI limit as an absolute USD amount
   add         Raise (or with a negative amount, lower) a tenant's monthly AI limit by USD
-  credits     List the extra monthly AI credit tenant admins agreed to pay for (who, when, amount, totals)
+  grant       Give a tenant extra AI credit for the running month, free unless --discount says otherwise
+  credits     List the extra monthly AI credit bought or granted (who, when, amount to invoice, totals)
 
 Global Flags:
       --no-preview       write large output artifacts but omit head/tail previews
@@ -1261,9 +1262,34 @@ Global Flags:
       --scope string     force request routing: project|tenant. "project" clears any resolved tenant (--tenant, a brain checkout, or a tenant-bound login) so a tenant-capable command hits the project route; "tenant" requires a resolvable tenant. With a tenant-pinned token, --scope project routes to the project and the server returns 403 — the flag controls routing, not authorization.
       --tenant string    override the login tenant where supported (default: RC_TENANT)
 
+$ rp project tenant budget grant --help
+The credit comes on top of the monthly limit and expires with the month; the limit itself stays. It is
+listed by `credits` at its normal price minus the discount. Repeating the same command adds nothing:
+a second grant needs another amount or note.
+
+Usage:
+  rp project tenant budget grant <slug> --usd <amount> --month <YYYY-MM> --note <why> [flags]
+
+Flags:
+      --discount int   percent of the price that is waived, 0 to 100 (default 100)
+      --month string   the running budget month, YYYY-MM; any other month is refused
+      --note string    why, for whoever reads the billing list
+      --usd float      credit in USD, at most 2 decimals
+
+Global Flags:
+      --no-preview       write large output artifacts but omit head/tail previews
+      --out-dir string   directory for large output artifacts (default: RC_OUTPUT_DIR or .replypen/output)
+  -o, --output string    output format: json|table (default: auto-detect)
+      --profile string   token profile to use (default: RC_PROFILE, else auto — the brain in the current directory, else "default")
+      --project string   scope the request to one project by name or id (default: RC_PROJECT; requires an all-projects token, unless the checkout's .replypen.toml binds that project via [[also]])
+      --raw-output       disable progressive output spill and print full payloads to stdout
+      --scope string     force request routing: project|tenant. "project" clears any resolved tenant (--tenant, a brain checkout, or a tenant-bound login) so a tenant-capable command hits the project route; "tenant" requires a resolvable tenant. With a tenant-pinned token, --scope project routes to the project and the server returns 403 — the flag controls routing, not authorization.
+      --tenant string    override the login tenant where supported (default: RC_TENANT)
+
 $ rp project tenant budget credits --help
-Every purchase made in the embedded chat, newest first, plus totals per tenant and month: what to
-invoice. Covers sibling projects that share the limit. `by` is the buyer's id in your own app.
+Every purchase made in the embedded chat and every `grant`, newest first, plus totals per tenant and
+month: what to invoice, after discounts. Covers sibling projects that share the limit. `by` is the
+buyer's id in your own app, or the ReplyPen user who granted it.
 
 Usage:
   rp project tenant budget credits [slug] [flags]

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"crypto/sha256"
 	"fmt"
 
 	"github.com/spf13/cobra"
@@ -54,6 +55,7 @@ func newTenantBudgetCmd(e *env) *cobra.Command {
 		},
 		tenantBudgetWriteCmd(e, "set", "Set (or create) a tenant's monthly AI limit as an absolute USD amount", false),
 		tenantBudgetWriteCmd(e, "add", "Raise (or with a negative amount, lower) a tenant's monthly AI limit by USD", true),
+		tenantBudgetGrantCmd(e),
 		tenantBudgetCreditsCmd(e),
 	)
 	return cmd
@@ -63,9 +65,10 @@ func tenantBudgetCreditsCmd(e *env) *cobra.Command {
 	var month string
 	cmd := &cobra.Command{
 		Use:   "credits [slug]",
-		Short: "List the extra monthly AI credit tenant admins agreed to pay for (who, when, amount, totals)",
-		Long: "Every purchase made in the embedded chat, newest first, plus totals per tenant and month: what to\n" +
-			"invoice. Covers sibling projects that share the limit. `by` is the buyer's id in your own app.",
+		Short: "List the extra monthly AI credit bought or granted (who, when, amount to invoice, totals)",
+		Long: "Every purchase made in the embedded chat and every `grant`, newest first, plus totals per tenant and\n" +
+			"month: what to invoice, after discounts. Covers sibling projects that share the limit. `by` is the\n" +
+			"buyer's id in your own app, or the ReplyPen user who granted it.",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
 			c, err := e.newClient()
@@ -93,6 +96,59 @@ func tenantBudgetCreditsCmd(e *env) *cobra.Command {
 	}
 	cmd.Flags().StringVar(&month, "month", "", "only this month, YYYY-MM (default: all)")
 	return cmd
+}
+
+func tenantBudgetGrantCmd(e *env) *cobra.Command {
+	var g client.TenantBudgetGrant
+	cmd := &cobra.Command{
+		Use:   "grant <slug> --usd <amount> --month <YYYY-MM> --note <why>",
+		Short: "Give a tenant extra AI credit for the running month, free unless --discount says otherwise",
+		Long: "The credit comes on top of the monthly limit and expires with the month; the limit itself stays. It is\n" +
+			"listed by `credits` at its normal price minus the discount. Repeating the same command adds nothing:\n" +
+			"a second grant needs another amount or note.",
+		Args: cobra.ExactArgs(1),
+		RunE: func(_ *cobra.Command, args []string) error {
+			c, err := e.newClient()
+			if err != nil {
+				return err
+			}
+			project, err := hierarchyProject(e, c)
+			if err != nil {
+				return err
+			}
+			// The account names the shared limit whichever way the project was given (name, id, sibling).
+			before, _, err := c.GetTenantBudgetLimit(e.ctx(), project, args[0])
+			if err != nil {
+				return err
+			}
+			g.RequestID = grantRequestID(before.Account, g)
+			l, raw, err := c.GrantTenantBudgetCredit(e.ctx(), project, args[0], g)
+			if err != nil {
+				return err
+			}
+			if e.jsonOut() {
+				return e.renderJSON("tenant-budget-"+args[0], raw)
+			}
+			render.TenantBudget(e.out, project+"/"+args[0], l)
+			return nil
+		},
+	}
+	f := cmd.Flags()
+	f.Float64Var(&g.CreditUSD, "usd", 0, "credit in USD, at most 2 decimals")
+	f.IntVar(&g.DiscountPercent, "discount", 100, "percent of the price that is waived, 0 to 100")
+	f.StringVar(&g.Note, "note", "", "why, for whoever reads the billing list")
+	f.StringVar(&g.Month, "month", "", "the running budget month, YYYY-MM; any other month is refused")
+	for _, name := range []string{"usd", "note", "month"} {
+		_ = cmd.MarkFlagRequired(name)
+	}
+	return cmd
+}
+
+// grantRequestID is the same for the same grant, so repeating a command whose answer got lost is safe.
+func grantRequestID(account string, g client.TenantBudgetGrant) string {
+	h := sha256.Sum256(fmt.Appendf(nil, "%q %q %.2f %d %q", account, g.Month, g.CreditUSD, g.DiscountPercent, g.Note))
+	h[6], h[8] = h[6]&0x0f|0x80, h[8]&0x3f|0x80 // UUIDv8, RFC variant
+	return fmt.Sprintf("%x-%x-%x-%x-%x", h[:4], h[4:6], h[6:8], h[8:10], h[10:16])
 }
 
 func tenantBudgetWriteCmd(e *env, verb, short string, delta bool) *cobra.Command {

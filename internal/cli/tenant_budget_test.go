@@ -65,9 +65,49 @@ func TestTenantBudgetCommands(t *testing.T) {
 	}
 }
 
+// grant is free by default, names its reason and month, and repeats under one request id.
+func TestTenantBudgetGrant(t *testing.T) {
+	var bodies []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/whoami" {
+			_, _ = w.Write([]byte(`{"project":{"name":"kampadmin-support"}}`))
+			return
+		}
+		if r.Method == http.MethodPost {
+			bodies = append(bodies, r.Method+" "+r.URL.Path+" "+strings.TrimSpace(readBody(t, r)))
+		}
+		_, _ = w.Write([]byte(`{"metered":true,"account":"kampadmin:heyo","monthly_usd":83.34,"extra_usd":40,"used_percent":71,"resets_at":"2026-12-31T23:00:00Z","tenants":["kampadmin/heyo"]}`))
+	}))
+	defer srv.Close()
+	grant := func(extra ...string) string {
+		t.Helper()
+		e, out, _ := newTestEnv(t, srv, "table")
+		if err := run(t, e, append([]string{"project", "tenant", "budget", "grant", "heyo", "--usd", "40", "--month", "2026-12", "--note", "limit back to normal"}, extra...)...); err != nil {
+			t.Fatal(err)
+		}
+		return out.String()
+	}
+	if s := grant(); !strings.Contains(s, "+$40.00 credit for this month only") {
+		t.Fatalf("output:\n%s", s)
+	}
+	grant()
+	grant("--discount", "50")
+	const want = `POST /api/v1/projects/kampadmin-support/tenants/heyo/ai-budget/credits {"credit_usd":40,"discount_percent":100,"note":"limit back to normal","month":"2026-12","request_id":"`
+	if !strings.HasPrefix(bodies[0], want) || bodies[0] != bodies[1] {
+		t.Fatalf("sent\n%s\n%s", bodies[0], bodies[1])
+	}
+	if id := func(b string) string { return b[strings.Index(b, "request_id"):] }; id(bodies[0]) == id(bodies[2]) {
+		t.Fatal("another discount reused the request id")
+	}
+	e, _, _ := newTestEnv(t, srv, "table")
+	if err := run(t, e, "project", "tenant", "budget", "grant", "heyo", "--usd", "40", "--month", "2026-12"); err == nil || !strings.Contains(err.Error(), "note") {
+		t.Fatalf("missing note err = %v", err)
+	}
+}
+
 // credits filters server-side and passes the raw report through as JSON (what billing scripts read).
 func TestTenantBudgetCredits(t *testing.T) {
-	const resp = `{"totals":[{"month":"2026-12","account":"kampadmin:heyo","tenant":"heyo","amount":60,"currency":"EUR","purchases":2}],"credits":[{"id":"c1","at":"2026-12-22T10:00:00Z","month":"2026-12","account":"kampadmin:heyo","project":"kampadmin-support","tenant":"heyo","amount":50,"currency":"EUR","credit_usd":50,"by":{"kind":"kampadmin_admin","external_id":"u1"}}]}`
+	const resp = `{"totals":[{"month":"2026-12","account":"kampadmin:heyo","tenant":"heyo","amount":60,"currency":"EUR","purchases":2}],"credits":[{"id":"c1","at":"2026-12-22T10:00:00Z","month":"2026-12","account":"kampadmin:heyo","project":"kampadmin-support","tenant":"heyo","amount":50,"currency":"EUR","credit_usd":50,"discount_percent":0,"note":"","by":{"kind":"kampadmin_admin","external_id":"u1"}}]}`
 	var got string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api/v1/whoami" {
