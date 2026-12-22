@@ -105,9 +105,35 @@ func TestTenantBudgetGrant(t *testing.T) {
 	}
 }
 
+// factor shows and sets the project's price per unit of LLM cost.
+func TestTenantBudgetFactor(t *testing.T) {
+	var got string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/whoami" {
+			_, _ = w.Write([]byte(`{"project":{"name":"kampadmin-support"}}`))
+			return
+		}
+		got = r.Method + " " + r.URL.Path + " " + strings.TrimSpace(readBody(t, r))
+		_, _ = w.Write([]byte(`{"credit_factor":4,"tenants":[]}`))
+	}))
+	defer srv.Close()
+	for want, args := range map[string][]string{
+		"GET /api/v1/projects/kampadmin-support/ai-budgets":                       {"factor"},
+		`PATCH /api/v1/projects/kampadmin-support/ai-budgets {"credit_factor":4}`: {"factor", "4"},
+	} {
+		e, out, _ := newTestEnv(t, srv, "table")
+		if err := run(t, e, append([]string{"project", "tenant", "budget"}, args...)...); err != nil {
+			t.Fatal(err)
+		}
+		if strings.TrimSpace(got) != want || !strings.Contains(out.String(), "x4 its LLM cost (EUR 100 adds $25.00") {
+			t.Fatalf("%v sent %q:\n%s", args, got, out.String())
+		}
+	}
+}
+
 // credits filters server-side and passes the raw report through as JSON (what billing scripts read).
 func TestTenantBudgetCredits(t *testing.T) {
-	const resp = `{"totals":[{"month":"2026-12","account":"kampadmin:heyo","tenant":"heyo","amount":60,"currency":"EUR","purchases":2}],"credits":[{"id":"c1","at":"2026-12-22T10:00:00Z","month":"2026-12","account":"kampadmin:heyo","project":"kampadmin-support","tenant":"heyo","amount":50,"currency":"EUR","credit_usd":50,"discount_percent":0,"note":"","by":{"kind":"kampadmin_admin","external_id":"u1"}}]}`
+	const resp = `{"totals":[{"month":"2026-12","account":"kampadmin:heyo","tenant":"heyo","amount":60,"currency":"EUR","purchases":2}],"credits":[{"id":"c1","at":"2026-12-22T10:00:00Z","month":"2026-12","account":"kampadmin:heyo","project":"kampadmin-support","tenant":"heyo","amount":50,"currency":"EUR","credit_usd":16.67,"credit_factor":3,"discount_percent":0,"note":"","by":{"kind":"kampadmin_admin","external_id":"u1"}}]}`
 	var got string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api/v1/whoami" {
@@ -126,7 +152,7 @@ func TestTenantBudgetCredits(t *testing.T) {
 	if want := "GET /api/v1/projects/kampadmin-support/ai-budgets/credits?month=2026-12&tenant=heyo"; got != want {
 		t.Fatalf("sent %q, want %q", got, want)
 	}
-	if s := out.String(); !strings.Contains(s, "EUR 60.00") || !strings.Contains(s, "kampadmin_admin u1") {
+	if s := out.String(); !strings.Contains(s, "EUR 60.00") || !strings.Contains(s, "x3") || !strings.Contains(s, "kampadmin_admin u1") {
 		t.Fatalf("table:\n%s", s)
 	}
 	e, out, _ = newTestEnv(t, srv, "json")

@@ -752,6 +752,7 @@ help using `go test ./internal/cli -update`.
 | `rp project tenant add` | Create a tenant |
 | `rp project tenant budget add` | Raise (or with a negative amount, lower) a tenant's monthly AI limit by USD |
 | `rp project tenant budget credits` | List the extra monthly AI credit bought or granted (who, when, amount to invoice, totals) |
+| `rp project tenant budget factor` | Show or set what customers pay for extra AI credit per unit of LLM cost (project-wide) |
 | `rp project tenant budget get` | Show a tenant's monthly AI limit and this month's usage |
 | `rp project tenant budget grant` | Give a tenant extra AI credit for the running month, free unless --discount says otherwise |
 | `rp project tenant budget ls` | List every tenant's monthly AI limit and this month's usage |

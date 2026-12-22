@@ -56,6 +56,11 @@ func TenantBudgets(w io.Writer, b *client.ProjectBudgets) {
 	_ = tw.Flush()
 }
 
+// CreditFactor says what a project's customers pay for extra credit.
+func CreditFactor(w io.Writer, project string, b *client.ProjectBudgets) {
+	_, _ = fmt.Fprintf(w, "%s: extra credit costs x%g its LLM cost (EUR 100 adds $%.2f to the month's limit)\n", project, b.CreditFactor, 100/b.CreditFactor)
+}
+
 // BudgetCredits renders the totals to invoice, then each purchase or grant.
 func BudgetCredits(w io.Writer, b *client.BudgetCredits) {
 	if len(b.Credits) == 0 {
@@ -63,13 +68,13 @@ func BudgetCredits(w io.Writer, b *client.BudgetCredits) {
 		return
 	}
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	_, _ = fmt.Fprintln(tw, "MONTH\tTENANT\tTOTAL\tPURCHASES")
+	_, _ = fmt.Fprintln(tw, "MONTH\tTENANT\tTO INVOICE\tLLM COST\tROWS")
 	for _, t := range b.Totals {
-		_, _ = fmt.Fprintf(tw, "%s\t%s\t%s %.2f\t%d\n", t.Month, t.Tenant, t.Currency, t.Amount, t.Purchases)
+		_, _ = fmt.Fprintf(tw, "%s\t%s\t%s %.2f\t$%.2f\t%d\n", t.Month, t.Tenant, t.Currency, t.Amount, t.CreditUSD, t.Purchases)
 	}
-	_, _ = fmt.Fprintln(tw, "\nAT\tTENANT\tADDED\tDISCOUNT\tAMOUNT\tBY\tNOTE")
+	_, _ = fmt.Fprintln(tw, "\nAT\tTENANT\tLLM COST\tFACTOR\tDISCOUNT\tTO INVOICE\tBY\tNOTE")
 	for _, c := range b.Credits {
-		_, _ = fmt.Fprintf(tw, "%s\t%s\t$%.2f\t%d%%\t%s %.2f\t%s %s\t%s\n", c.At, c.Tenant, c.CreditUSD, c.DiscountPercent, c.Currency, c.Amount, c.By.Kind, c.By.ExternalID, c.Note)
+		_, _ = fmt.Fprintf(tw, "%s\t%s\t$%.2f\tx%g\t%d%%\t%s %.2f\t%s %s\t%s\n", c.At, c.Tenant, c.CreditUSD, c.CreditFactor, c.DiscountPercent, c.Currency, c.Amount, c.By.Kind, c.By.ExternalID, c.Note)
 	}
 	_ = tw.Flush()
 }

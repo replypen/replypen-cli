@@ -3,6 +3,7 @@ package cli
 import (
 	"crypto/sha256"
 	"fmt"
+	"strconv"
 
 	"github.com/spf13/cobra"
 
@@ -56,6 +57,7 @@ func newTenantBudgetCmd(e *env) *cobra.Command {
 		tenantBudgetWriteCmd(e, "set", "Set (or create) a tenant's monthly AI limit as an absolute USD amount", false),
 		tenantBudgetWriteCmd(e, "add", "Raise (or with a negative amount, lower) a tenant's monthly AI limit by USD", true),
 		tenantBudgetGrantCmd(e),
+		tenantBudgetFactorCmd(e),
 		tenantBudgetCreditsCmd(e),
 	)
 	return cmd
@@ -134,7 +136,7 @@ func tenantBudgetGrantCmd(e *env) *cobra.Command {
 		},
 	}
 	f := cmd.Flags()
-	f.Float64Var(&g.CreditUSD, "usd", 0, "credit in USD, at most 2 decimals")
+	f.Float64Var(&g.CreditUSD, "usd", 0, "credit in USD of LLM cost (what the limit gains), at most 2 decimals")
 	f.IntVar(&g.DiscountPercent, "discount", 100, "percent of the price that is waived, 0 to 100")
 	f.StringVar(&g.Note, "note", "", "why, for whoever reads the billing list")
 	f.StringVar(&g.Month, "month", "", "the running budget month, YYYY-MM; any other month is refused")
@@ -149,6 +151,48 @@ func grantRequestID(account string, g client.TenantBudgetGrant) string {
 	h := sha256.Sum256(fmt.Appendf(nil, "%q %q %.2f %d %q", account, g.Month, g.CreditUSD, g.DiscountPercent, g.Note))
 	h[6], h[8] = h[6]&0x0f|0x80, h[8]&0x3f|0x80 // UUIDv8, RFC variant
 	return fmt.Sprintf("%x-%x-%x-%x-%x", h[:4], h[4:6], h[6:8], h[8:10], h[10:16])
+}
+
+func tenantBudgetFactorCmd(e *env) *cobra.Command {
+	return &cobra.Command{
+		Use:   "factor [n]",
+		Short: "Show or set what customers pay for extra AI credit per unit of LLM cost (project-wide)",
+		Long: "Limits count bare LLM cost; the factor pays for everything around it. At 3, EUR 30 adds $10 to the\n" +
+			"month's limit. A new factor applies to credit sold or granted from now on; every row in `credits`\n" +
+			"keeps the factor it was sold at.",
+		Args: cobra.MaximumNArgs(1),
+		RunE: func(_ *cobra.Command, args []string) error {
+			c, err := e.newClient()
+			if err != nil {
+				return err
+			}
+			project, err := hierarchyProject(e, c)
+			if err != nil {
+				return err
+			}
+			var b *client.ProjectBudgets
+			if len(args) == 1 {
+				n, perr := strconv.ParseFloat(args[0], 64)
+				if perr != nil {
+					return fmt.Errorf("factor must be a number, got %q", args[0])
+				}
+				b, _, err = c.SetProjectCreditFactor(e.ctx(), project, n)
+			} else {
+				b, _, err = c.ListProjectBudgets(e.ctx(), project)
+			}
+			if err != nil {
+				return err
+			}
+			if b.CreditFactor == 0 {
+				return fmt.Errorf("this ReplyPen version has no credit factor yet")
+			}
+			if e.jsonOut() {
+				return e.renderJSON("credit-factor-"+project, fmt.Appendf(nil, `{"credit_factor":%g}`, b.CreditFactor))
+			}
+			render.CreditFactor(e.out, project, b)
+			return nil
+		},
+	}
 }
 
 func tenantBudgetWriteCmd(e *env, verb, short string, delta bool) *cobra.Command {

@@ -1178,6 +1178,7 @@ Available Commands:
   set         Set (or create) a tenant's monthly AI limit as an absolute USD amount
   add         Raise (or with a negative amount, lower) a tenant's monthly AI limit by USD
   grant       Give a tenant extra AI credit for the running month, free unless --discount says otherwise
+  factor      Show or set what customers pay for extra AI credit per unit of LLM cost (project-wide)
   credits     List the extra monthly AI credit bought or granted (who, when, amount to invoice, totals)
 
 Global Flags:
@@ -1274,7 +1275,25 @@ Flags:
       --discount int   percent of the price that is waived, 0 to 100 (default 100)
       --month string   the running budget month, YYYY-MM; any other month is refused
       --note string    why, for whoever reads the billing list
-      --usd float      credit in USD, at most 2 decimals
+      --usd float      credit in USD of LLM cost (what the limit gains), at most 2 decimals
+
+Global Flags:
+      --no-preview       write large output artifacts but omit head/tail previews
+      --out-dir string   directory for large output artifacts (default: RC_OUTPUT_DIR or .replypen/output)
+  -o, --output string    output format: json|table (default: auto-detect)
+      --profile string   token profile to use (default: RC_PROFILE, else auto — the brain in the current directory, else "default")
+      --project string   scope the request to one project by name or id (default: RC_PROJECT; requires an all-projects token, unless the checkout's .replypen.toml binds that project via [[also]])
+      --raw-output       disable progressive output spill and print full payloads to stdout
+      --scope string     force request routing: project|tenant. "project" clears any resolved tenant (--tenant, a brain checkout, or a tenant-bound login) so a tenant-capable command hits the project route; "tenant" requires a resolvable tenant. With a tenant-pinned token, --scope project routes to the project and the server returns 403 — the flag controls routing, not authorization.
+      --tenant string    override the login tenant where supported (default: RC_TENANT)
+
+$ rp project tenant budget factor --help
+Limits count bare LLM cost; the factor pays for everything around it. At 3, EUR 30 adds $10 to the
+month's limit. A new factor applies to credit sold or granted from now on; every row in `credits`
+keeps the factor it was sold at.
+
+Usage:
+  rp project tenant budget factor [n] [flags]
 
 Global Flags:
       --no-preview       write large output artifacts but omit head/tail previews

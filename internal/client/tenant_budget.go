@@ -63,7 +63,9 @@ func (c *Client) GrantTenantBudgetCredit(ctx context.Context, project, tenant st
 
 // ProjectBudgets is GET /api/v1/projects/{p}/ai-budgets: every non-archived tenant with its limit.
 type ProjectBudgets struct {
-	Tenants []TenantBudgetRow `json:"tenants"`
+	// CreditFactor is what customers pay for extra credit per unit of LLM cost.
+	CreditFactor float64           `json:"credit_factor"`
+	Tenants      []TenantBudgetRow `json:"tenants"`
 }
 
 // TenantBudgetRow is one ProjectBudgets entry (the server embeds the limit fields beside tenant).
@@ -80,6 +82,15 @@ func (c *Client) ListProjectBudgets(ctx context.Context, project string) (*Proje
 	return fetchBoth[ProjectBudgets](ctx, c, http.MethodGet, path, nil)
 }
 
+// SetProjectCreditFactor is PATCH /api/v1/projects/{p}/ai-budgets: for credit sold from now on.
+func (c *Client) SetProjectCreditFactor(ctx context.Context, project string, factor float64) (*ProjectBudgets, json.RawMessage, error) {
+	path, err := projectTreePath(project, "", "/ai-budgets")
+	if err != nil {
+		return nil, nil, err
+	}
+	return fetchBoth[ProjectBudgets](ctx, c, http.MethodPatch, path, map[string]float64{"credit_factor": factor})
+}
+
 // BudgetCredits is GET /api/v1/projects/{p}/ai-budgets/credits: the extra monthly AI credit tenant admins
 // agreed to pay for, or a project admin granted at a discount. Field names match the server's tenantbudget.CreditReport.
 type BudgetCredits struct {
@@ -90,6 +101,7 @@ type BudgetCredits struct {
 		Amount    float64 `json:"amount"`
 		Currency  string  `json:"currency"`
 		Purchases int     `json:"purchases"`
+		CreditUSD float64 `json:"credit_usd"` // LLM cost
 	} `json:"totals"`
 	Credits []struct {
 		ID        string  `json:"id"`
@@ -100,10 +112,11 @@ type BudgetCredits struct {
 		Tenant    string  `json:"tenant"`
 		Amount    float64 `json:"amount"` // to invoice, after the discount
 		Currency  string  `json:"currency"`
-		CreditUSD float64 `json:"credit_usd"`
+		CreditUSD float64 `json:"credit_usd"` // LLM cost
 
-		DiscountPercent int    `json:"discount_percent"`
-		Note            string `json:"note"`
+		CreditFactor    float64 `json:"credit_factor"`
+		DiscountPercent int     `json:"discount_percent"`
+		Note            string  `json:"note"`
 		By              struct {
 			Kind       string `json:"kind"`
 			ExternalID string `json:"external_id"`
