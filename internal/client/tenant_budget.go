@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/url"
 )
 
 // TenantBudgetLimit is GET|PATCH /api/v1/projects/{p}/tenants/{t}/ai-budget/limit: the project-admin view
@@ -12,6 +13,7 @@ type TenantBudgetLimit struct {
 	Metered     bool     `json:"metered"`
 	Account     string   `json:"account,omitempty"`
 	MonthlyUSD  *float64 `json:"monthly_usd"`
+	ExtraUSD    float64  `json:"extra_usd"` // bought for this month only; used_percent counts it
 	UsedPercent *int     `json:"used_percent"`
 	Paused      bool     `json:"paused"`
 	ResetsAt    string   `json:"resets_at"`
@@ -58,4 +60,51 @@ func (c *Client) ListProjectBudgets(ctx context.Context, project string) (*Proje
 		return nil, nil, err
 	}
 	return fetchBoth[ProjectBudgets](ctx, c, http.MethodGet, path, nil)
+}
+
+// BudgetCredits is GET /api/v1/projects/{p}/ai-budgets/credits: the extra monthly AI credit tenant admins
+// agreed to pay for. Field names match the server's tenantbudget.CreditReport.
+type BudgetCredits struct {
+	Totals []struct {
+		Month     string  `json:"month"`
+		Account   string  `json:"account"`
+		Tenant    string  `json:"tenant"`
+		Amount    float64 `json:"amount"`
+		Currency  string  `json:"currency"`
+		Purchases int     `json:"purchases"`
+	} `json:"totals"`
+	Credits []struct {
+		ID        string  `json:"id"`
+		At        string  `json:"at"`
+		Month     string  `json:"month"`
+		Account   string  `json:"account"`
+		Project   string  `json:"project"`
+		Tenant    string  `json:"tenant"`
+		Amount    float64 `json:"amount"`
+		Currency  string  `json:"currency"`
+		CreditUSD float64 `json:"credit_usd"`
+		By        struct {
+			Kind       string `json:"kind"`
+			ExternalID string `json:"external_id"`
+		} `json:"by"`
+	} `json:"credits"`
+}
+
+// ListBudgetCredits filters by month (YYYY-MM) and tenant slug; empty = all.
+func (c *Client) ListBudgetCredits(ctx context.Context, project, month, tenant string) (*BudgetCredits, json.RawMessage, error) {
+	path, err := projectTreePath(project, "", "/ai-budgets/credits")
+	if err != nil {
+		return nil, nil, err
+	}
+	q := url.Values{}
+	if month != "" {
+		q.Set("month", month)
+	}
+	if tenant != "" {
+		q.Set("tenant", tenant)
+	}
+	if len(q) > 0 {
+		path += "?" + q.Encode()
+	}
+	return fetchBoth[BudgetCredits](ctx, c, http.MethodGet, path, nil)
 }

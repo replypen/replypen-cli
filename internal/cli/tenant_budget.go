@@ -54,7 +54,44 @@ func newTenantBudgetCmd(e *env) *cobra.Command {
 		},
 		tenantBudgetWriteCmd(e, "set", "Set (or create) a tenant's monthly AI limit as an absolute USD amount", false),
 		tenantBudgetWriteCmd(e, "add", "Raise (or with a negative amount, lower) a tenant's monthly AI limit by USD", true),
+		tenantBudgetCreditsCmd(e),
 	)
+	return cmd
+}
+
+func tenantBudgetCreditsCmd(e *env) *cobra.Command {
+	var month string
+	cmd := &cobra.Command{
+		Use:   "credits [slug]",
+		Short: "List the extra monthly AI credit tenant admins agreed to pay for (who, when, amount, totals)",
+		Long: "Every purchase made in the embedded chat, newest first, plus totals per tenant and month: what to\n" +
+			"invoice. Covers sibling projects that share the limit. `by` is the buyer's id in your own app.",
+		Args: cobra.MaximumNArgs(1),
+		RunE: func(_ *cobra.Command, args []string) error {
+			c, err := e.newClient()
+			if err != nil {
+				return err
+			}
+			project, err := hierarchyProject(e, c)
+			if err != nil {
+				return err
+			}
+			slug := ""
+			if len(args) == 1 {
+				slug = args[0]
+			}
+			b, raw, err := c.ListBudgetCredits(e.ctx(), project, month, slug)
+			if err != nil {
+				return err
+			}
+			if e.jsonOut() {
+				return e.renderJSON("tenant-budget-credits-"+project, raw)
+			}
+			render.BudgetCredits(e.out, b)
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&month, "month", "", "only this month, YYYY-MM (default: all)")
 	return cmd
 }
 

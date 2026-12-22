@@ -751,6 +751,7 @@ help using `go test ./internal/cli -update`.
 | `rp project site` | ReplyPen-hosted websites (--tenant for a tenant's site) |
 | `rp project tenant add` | Create a tenant |
 | `rp project tenant budget add` | Raise (or with a negative amount, lower) a tenant's monthly AI limit by USD |
+| `rp project tenant budget credits` | List the extra monthly AI credit tenant admins agreed to pay for (who, when, amount, totals) |
 | `rp project tenant budget get` | Show a tenant's monthly AI limit and this month's usage |
 | `rp project tenant budget ls` | List every tenant's monthly AI limit and this month's usage |
 | `rp project tenant budget set` | Set (or create) a tenant's monthly AI limit as an absolute USD amount |

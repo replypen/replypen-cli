@@ -1177,6 +1177,7 @@ Available Commands:
   get         Show a tenant's monthly AI limit and this month's usage
   set         Set (or create) a tenant's monthly AI limit as an absolute USD amount
   add         Raise (or with a negative amount, lower) a tenant's monthly AI limit by USD
+  credits     List the extra monthly AI credit tenant admins agreed to pay for (who, when, amount, totals)
 
 Global Flags:
       --no-preview       write large output artifacts but omit head/tail previews
@@ -1249,6 +1250,26 @@ Usage:
 
 Flags:
       --usd float   amount in USD, at most 2 decimals
+
+Global Flags:
+      --no-preview       write large output artifacts but omit head/tail previews
+      --out-dir string   directory for large output artifacts (default: RC_OUTPUT_DIR or .replypen/output)
+  -o, --output string    output format: json|table (default: auto-detect)
+      --profile string   token profile to use (default: RC_PROFILE, else auto — the brain in the current directory, else "default")
+      --project string   scope the request to one project by name or id (default: RC_PROJECT; requires an all-projects token, unless the checkout's .replypen.toml binds that project via [[also]])
+      --raw-output       disable progressive output spill and print full payloads to stdout
+      --scope string     force request routing: project|tenant. "project" clears any resolved tenant (--tenant, a brain checkout, or a tenant-bound login) so a tenant-capable command hits the project route; "tenant" requires a resolvable tenant. With a tenant-pinned token, --scope project routes to the project and the server returns 403 — the flag controls routing, not authorization.
+      --tenant string    override the login tenant where supported (default: RC_TENANT)
+
+$ rp project tenant budget credits --help
+Every purchase made in the embedded chat, newest first, plus totals per tenant and month: what to
+invoice. Covers sibling projects that share the limit. `by` is the buyer's id in your own app.
+
+Usage:
+  rp project tenant budget credits [slug] [flags]
+
+Flags:
+      --month string   only this month, YYYY-MM (default: all)
 
 Global Flags:
       --no-preview       write large output artifacts but omit head/tail previews

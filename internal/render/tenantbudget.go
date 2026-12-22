@@ -21,6 +21,9 @@ func TenantBudget(w io.Writer, tenant string, l *client.TenantBudgetLimit) {
 	}
 	_, _ = fmt.Fprintf(w, "account    %s\n", l.Account)
 	_, _ = fmt.Fprintf(w, "limit      $%.2f per month (recurring)\n", *l.MonthlyUSD)
+	if l.ExtraUSD > 0 {
+		_, _ = fmt.Fprintf(w, "extra      +$%.2f credit bought for this month only\n", l.ExtraUSD)
+	}
 	if l.UsedPercent != nil {
 		_, _ = fmt.Fprintf(w, "used       %d%% this month, resets %s\n", *l.UsedPercent, resets)
 	}
@@ -49,6 +52,24 @@ func TenantBudgets(w io.Writer, b *client.ProjectBudgets) {
 			paused = "yes"
 		}
 		_, _ = fmt.Fprintf(tw, "%s\t$%.2f\t%s\t%s\t%s\n", r.Tenant, *r.MonthlyUSD, used, paused, strings.Join(r.Tenants, ", "))
+	}
+	_ = tw.Flush()
+}
+
+// BudgetCredits renders the totals to invoice, then each purchase.
+func BudgetCredits(w io.Writer, b *client.BudgetCredits) {
+	if len(b.Credits) == 0 {
+		_, _ = fmt.Fprintln(w, "no extra credit bought")
+		return
+	}
+	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	_, _ = fmt.Fprintln(tw, "MONTH\tTENANT\tTOTAL\tPURCHASES")
+	for _, t := range b.Totals {
+		_, _ = fmt.Fprintf(tw, "%s\t%s\t%s %.2f\t%d\n", t.Month, t.Tenant, t.Currency, t.Amount, t.Purchases)
+	}
+	_, _ = fmt.Fprintln(tw, "\t\t\t\nAT\tTENANT\tAMOUNT\tBY")
+	for _, c := range b.Credits {
+		_, _ = fmt.Fprintf(tw, "%s\t%s\t%s %.2f\t%s %s\n", c.At, c.Tenant, c.Currency, c.Amount, c.By.Kind, c.By.ExternalID)
 	}
 	_ = tw.Flush()
 }
