@@ -911,7 +911,9 @@ func stubServer(t *testing.T) *httptest.Server {
 	})
 	mux.HandleFunc("POST /api/v1/connections/{id}/rotate", func(w http.ResponseWriter, r *http.Request) {
 		requireAuth(t, r)
-		if body := readBody(t, r); body != `{"token":"new-secret"}` {
+		switch body := readBody(t, r); body {
+		case `{"token":"new-secret"}`, `{"fields":{"APP_ID":"42"},"token":"{\"APP_ID\":\"42\"}"}`:
+		default:
 			t.Fatalf("rotate body = %s", body)
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -1891,6 +1893,12 @@ func TestConnectionRotateReadsTheSecretFromStdin(t *testing.T) {
 		t.Fatalf("rotate: %v", err)
 	}
 	assertGolden(t, "connection_rotate.golden", out.String())
+
+	e, _, _ = newTestEnv(t, srv, "table")
+	e.in = strings.NewReader(`{"APP_ID":"42"}`)
+	if err := run(t, e, "project", "connection", "rotate", id); err != nil {
+		t.Fatalf("rotate fields: %v", err)
+	}
 
 	e, _, _ = newTestEnv(t, srv, "table")
 	e.in = strings.NewReader("")

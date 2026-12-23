@@ -203,11 +203,17 @@ func connectionRotateCmd(e *env) *cobra.Command {
 			if token == "" {
 				return errors.New("rotate reads the new secret from stdin, and stdin was empty")
 			}
+			// Only the server knows whether this connector has fields: it reads "fields" then, else "token".
+			req := map[string]any{"token": token}
+			var fields map[string]string
+			if json.Unmarshal([]byte(token), &fields) == nil && len(fields) > 0 {
+				req["fields"] = fields
+			}
 			c, err := e.newClient()
 			if err != nil {
 				return err
 			}
-			item, body, err := c.VerbWithBody(e.ctx(), "connections", args[0], "rotate", e.scopeProject(), collectionTenant(e, "connections"), map[string]any{"token": token})
+			item, body, err := c.VerbWithBody(e.ctx(), "connections", args[0], "rotate", e.scopeProject(), collectionTenant(e, "connections"), req)
 			if err != nil {
 				return err
 			}
