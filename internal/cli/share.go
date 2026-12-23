@@ -59,6 +59,9 @@ func parseRunTarget(arg, flagToken string) (shareTarget, error) {
 	if len(segs) == 2 && segs[0] == "s" {
 		return shareTarget{}, fmt.Errorf("%s is a shared chat session link — use `rp run session %s`", arg, arg)
 	}
+	if _, ok, _ := parseDashboardChat(u); ok {
+		return shareTarget{}, fmt.Errorf("%s is a dashboard chat: read it with `rp run inspect '%s'`", arg, arg)
+	}
 	if len(segs) != 2 || segs[0] != "runs" || segs[1] == "" {
 		return shareTarget{}, fmt.Errorf("not a run link: %s (expected https://<host>/runs/<id>?t=<token>)", arg)
 	}
@@ -232,6 +235,11 @@ func writeSession(e *env, c *client.Client, token string, jsonAllowed bool) (*se
 		return nil, e.renderJSON("session-"+slug, composeSessionJSON(transcriptRaw, runsRaw))
 	}
 
+	return writeSessionFiles(e, session, transcript, slug)
+}
+
+// writeSessionFiles writes the index + full pair for a conversation, however it was fetched.
+func writeSessionFiles(e *env, session *client.SharedSession, transcript *client.SharedTranscript, slug string) (*sessionArtifacts, error) {
 	outDir := e.outDir
 	if outDir == "" {
 		outDir = defaultDebugDir

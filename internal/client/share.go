@@ -64,6 +64,9 @@ type SharedSession struct {
 	// Project + Tenant are slugs: where the conversation lives, so a reader's agent can place it.
 	Project string `json:"project,omitempty"`
 	Tenant  string `json:"tenant,omitempty"`
+	// LoginRead: assembled by the CLI from a bearer read (a dashboard chat), not sent by a server; its
+	// runs open with the reader's login instead of a share URL.
+	LoginRead bool `json:"-"`
 }
 
 // SharedTranscript is GET /s/{token}/transcript. Messages mirror the host's chat.MessageWire.
@@ -84,12 +87,12 @@ type TranscriptMessage struct {
 	Parts     []TranscriptPart `json:"parts"`
 }
 
-// TranscriptPart is one part of a message. Only `text` and `file` have a readable projection; every
-// other persisted type (the data-* cards) renders as a one-line placeholder, so a new server-side card
-// degrades instead of disappearing.
+// TranscriptPart is one part of a message. Every type but `text` and `file` is a card: Data is what the
+// person saw on it, kept raw so a new server-side card needs no client change.
 type TranscriptPart struct {
-	Type     string `json:"type"`
-	Text     string `json:"text,omitempty"`
-	Filename string `json:"filename,omitempty"`
-	Title    string `json:"title,omitempty"`
+	Type     string          `json:"type"`
+	Text     string          `json:"text,omitempty"`
+	Filename string          `json:"filename,omitempty"`
+	Title    string          `json:"title,omitempty"`
+	Data     json.RawMessage `json:"data,omitempty"`
 }

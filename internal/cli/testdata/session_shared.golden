@@ -1,4 +1,4 @@
-# Shared chat session
+# Chat session
 
 kind: chat-session
 project: kampadmin

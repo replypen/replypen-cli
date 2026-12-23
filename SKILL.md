@@ -76,6 +76,10 @@ order, form answers folded under the turn they answer) and from there `rp run tr
 views are DEBUGGING views: reading a conversation through them costs ~25× the bytes of its content.
 `--raw-output` / `rp run debug` stay the forensic rung.
 
+`rp run inspect <any pasted link>` is the entry for links: run and share links are credentials
+(`internal/cli/share.go`), a dashboard chat (`…/chat?thread=<id>`) is read with the reader's login, scoped to
+the link's project and tenant and only when the link's host is the login's (`internal/cli/inspect_chat.go`).
+
 `rp run sessions search` pages the same index and narrows authorized rows locally by exact principal
 kind + ID, session-created UTC window, and optional case-insensitive prose. Omitting `days` on the
 index means all history; search stops at its lower creation bound, 20 pages of 100 rows, or its result

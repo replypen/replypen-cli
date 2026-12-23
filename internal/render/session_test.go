@@ -52,7 +52,7 @@ func TestSessionIndexFencesConversation(t *testing.T) {
 	var idx bytes.Buffer
 	SessionIndex(&idx, s, tr, "f.md")
 	got := idx.String()
-	if !strings.HasPrefix(got, "# Shared chat session\n\nkind: chat-session\nproject: kampadmin\n") {
+	if !strings.HasPrefix(got, "# Chat session\n\nkind: chat-session\nproject: kampadmin\n") {
 		t.Fatalf("placement header not first:\n%s", got)
 	}
 	open := strings.Index(got, "`````text\n")

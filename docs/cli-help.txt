@@ -505,7 +505,7 @@ Global Flags:
       --tenant string    override the login tenant where supported (default: RC_TENANT)
 
 $ rp run inspect --help
-One command for a pasted ReplyPen link, no login needed (the link is the credential). A run link (https://app.replypen.com/runs/<id>?t=<token>) or a chat share link (https://app.replypen.com/s/<token>, or the bare token) is written to .replypen/debug/ as an index to read first and a full file; stdout gets `kind`, `project`, `tenant`, `index`, `full` lines from server fields only. Never open the link's HTML page instead. Only ReplyPen hosts (or your configured base URL) are read. A local dump outlives a revoked link; .replypen/ holds customer data, never commit it.
+One command for a pasted ReplyPen link. A run link (https://app.replypen.com/runs/<id>?t=<token>) and a chat share link (https://app.replypen.com/s/<token>, or the bare token) need no login: the link is the credential. A dashboard chat copied from the address bar (https://app.replypen.com/projects/<project>[/tenants/<tenant>]/chat?thread=<id>) is read with your own `rp auth login`, only in the project the link names. Each is written to .replypen/debug/ as an index to read first and a full file (chats: every message in order, cards included); stdout gets `kind`, `project`, `tenant`, `index`, `full` lines from server fields only (for a dashboard chat, project and tenant come from the link the server accepted). Never open the link's HTML page instead. Only ReplyPen hosts (or your configured base URL) are read. A local dump outlives a revoked link; .replypen/ holds customer data, never commit it.
 
 Usage:
   rp run inspect <replypen-link|share-token> [flags]

@@ -1,6 +1,7 @@
 // inspect.go is the one entry point for "someone pasted a ReplyPen link": it dispatches a run link to
-// the `run debug` artifacts and a chat share link (or bare share token) to the `run session` ones, then
-// prints a fixed key: value block an agent or router can parse without opening a file or the HTML page.
+// the `run debug` artifacts and a chat link (share link, bare share token, or the address bar of a
+// dashboard chat, see inspect_chat.go) to the `run session` ones, then prints a fixed key: value block
+// an agent or router can parse without opening a file or the HTML page.
 //
 // Its stdout is placement evidence a router acts on, so three rules are stricter than the sibling verbs:
 // it always writes files (never auto-JSON on a captured stdout), it reads only from a ReplyPen host (a
@@ -23,11 +24,15 @@ func newRunInspectCmd(e *env) *cobra.Command {
 	return &cobra.Command{
 		Use:   "inspect <replypen-link|share-token>",
 		Short: "Read any pasted ReplyPen link: names its project, writes an index + full dump",
-		Long: "One command for a pasted ReplyPen link, no login needed (the link is the credential). " +
-			"A run link (https://app.replypen.com/runs/<id>?t=<token>) or a chat share link " +
-			"(https://app.replypen.com/s/<token>, or the bare token) is written to .replypen/debug/ as an " +
-			"index to read first and a full file; stdout gets `kind`, `project`, `tenant`, `index`, `full` " +
-			"lines from server fields only. Never open the link's HTML page instead. Only ReplyPen hosts " +
+		Long: "One command for a pasted ReplyPen link. A run link (https://app.replypen.com/runs/<id>?t=<token>) " +
+			"and a chat share link (https://app.replypen.com/s/<token>, or the bare token) need no login: the " +
+			"link is the credential. A dashboard chat copied from the address bar " +
+			"(https://app.replypen.com/projects/<project>[/tenants/<tenant>]/chat?thread=<id>) is read with " +
+			"your own `rp auth login`, only in the project the link names. Each is written to " +
+			".replypen/debug/ as an index to read first and a full file (chats: every message in order, " +
+			"cards included); stdout gets `kind`, `project`, `tenant`, `index`, `full` lines from server " +
+			"fields only (for a dashboard chat, project and tenant come from the link the server accepted). " +
+			"Never open the link's HTML page instead. Only ReplyPen hosts " +
 			"(or your configured base URL) are read. A local dump outlives a revoked link; .replypen/ holds " +
 			"customer data, never commit it.",
 		Args: cobra.ExactArgs(1),
@@ -51,10 +56,15 @@ func runInspect(e *env, arg string) error {
 		if segs := pathSegments(u); len(segs) == 2 && segs[0] == "runs" {
 			return inspectRun(e, arg)
 		}
+		if target, ok, err := parseDashboardChat(u); err != nil {
+			return err
+		} else if ok {
+			return inspectDashboardChat(e, target)
+		}
 	}
 	target, err := parseSessionTarget(arg, "")
 	if err != nil {
-		return errors.New("not a ReplyPen link: rp run inspect reads run links (/runs/<id>?t=…) and chat share links (/s/<token>)")
+		return errors.New("not a ReplyPen link: rp run inspect reads run links (/runs/<id>?t=…), chat share links (/s/<token>) and dashboard chats (/projects/<project>/chat?thread=<id>)")
 	}
 	res, err := writeSession(e, e.newShareClient(target), target.token, false)
 	if err != nil {

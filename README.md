@@ -226,6 +226,15 @@ frames. Local dev box: `echo <seeded bearer> | REPLYPEN_BASE_URL=http://localhos
 (`rp run session <share-link>` is a different thing: the account-less dump of a conversation someone
 shared with you — see below.)
 
+### Someone pasted a dashboard chat link
+
+```bash
+rp run inspect 'https://app.replypen.com/projects/<project>/chat?thread=<id>'   # → .replypen/debug/session-<id>.{md,full.md}
+```
+
+Copied from the address bar, this link is no credential: it opens with your own `rp auth login`, only in
+the project (and tenant) it names. The full file has every message in order plus what each card showed.
+
 ### Someone shared a link with you (no login)
 
 A run link (`https://app.replypen.com/runs/<id>?t=…`) or a chat share link
