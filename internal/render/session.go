@@ -227,7 +227,12 @@ func cardData(raw json.RawMessage) string {
 // one, the reader's own login for a session read with it, else nothing (a command would 404).
 func drillCommand(s *client.SharedSession, r client.RunSummary) string {
 	if s.LoginRead && r.RunID != "" {
-		return "`rp run debug " + r.RunID + " --project " + s.Project + "`"
+		// Scope spelled out both ways, so the reader's ambient tenant cannot redirect the drill.
+		scope := " --scope project"
+		if s.Tenant != "" {
+			scope = " --tenant " + s.Tenant
+		}
+		return "`rp run debug " + r.RunID + " --project " + s.Project + scope + "`"
 	}
 	if r.ShareURL == "" {
 		return "-"

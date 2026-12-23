@@ -62,17 +62,26 @@ func inspectDashboardChat(e *env, t dashboardChat) error {
 	if e.project != "" && !strings.EqualFold(e.project, t.project) {
 		return fmt.Errorf("--project %s contradicts the link, which names project %s: drop the flag", e.project, t.project)
 	}
-	c, err := e.newClient()
-	if err != nil {
-		return withHint(err, hintIfDenied(err, dashboardChatHint))
-	}
 	// The login's token goes only to the host it was issued for, never to the host the link names.
-	base := e.resolved.BaseURL
-	if e.baseURLOvr != "" {
-		base = e.baseURLOvr
+	base := e.baseURLOvr
+	if base == "" {
+		cfg, err := e.loadConfig()
+		if err != nil {
+			return err
+		}
+		base = cfg.BaseURL
 	}
 	if !sameHostOrLegacy(base, t.origin) {
 		return fmt.Errorf("the link is on %s but your login is for %s: rerun with REPLYPEN_BASE_URL=%s", t.origin, base, t.origin)
+	}
+	// The link replaces any ambient scope (RC_PROJECT, RC_TENANT, a brain checkout) before the client resolves it.
+	e.project, e.tenant, e.scope = t.project, t.tenant, scopeSelectorProject
+	if t.tenant != "" {
+		e.scope = scopeSelectorTenant
+	}
+	c, err := e.newClient()
+	if err != nil {
+		return withHint(err, hintIfDenied(err, dashboardChatHint))
 	}
 	tr, raw, err := c.SessionTranscript(e.ctx(), t.project, t.tenant, t.session)
 	if err != nil {

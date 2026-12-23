@@ -217,6 +217,10 @@ func installScopeHeader(e *env, cmd *cobra.Command) {
 	if e.jsonOut() || cmd.Annotations == nil {
 		return
 	}
+	// A pasted link names its own scope, so an ambient tenant (RC_TENANT, a brain) must not head its output.
+	if cmd.CommandPath() == "rp run inspect" {
+		return
+	}
 	spec, err := decodeScopeSpec(cmd.Annotations[scopeAnnotation])
 	if err != nil || !spec.Tenant {
 		return

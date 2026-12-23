@@ -18,6 +18,10 @@ func dashboardChatServer(t *testing.T) (*httptest.Server, *[]string) {
 	paths := &[]string{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requireAuth(t, r)
+		if r.URL.Path == "/api/v1/projects" { // the client's own check that the login can see the project
+			_, _ = w.Write([]byte(`{"projects":[{"id":"p1","name":"acme"}]}`))
+			return
+		}
 		*paths = append(*paths, r.URL.String())
 		w.Header().Set("Content-Type", "application/json")
 		switch {
@@ -40,12 +44,14 @@ func dashboardChatServer(t *testing.T) (*httptest.Server, *[]string) {
 // A chat link copied from the address bar writes the same pair as a share link: messages in order, the
 // card's own content in the full file, runs drillable with the reader's login.
 func TestRunInspectDashboardChat(t *testing.T) {
-	for path, placement := range map[string]string{
-		"/projects/acme/chat?thread=" + chatID:               "project: acme\n",
-		"/projects/acme/tenants/north/chat?thread=" + chatID: "project: acme\ntenant: north\n",
+	t.Setenv("RC_TENANT", "south") // ambient context must not reach a link's output or drill command
+	for path, want := range map[string]struct{ placement, drill string }{
+		"/projects/acme/chat?thread=" + chatID:               {"project: acme\n", "rp run debug run-1 --project acme --scope project`"},
+		"/projects/acme/tenants/north/chat?thread=" + chatID: {"project: acme\ntenant: north\n", "rp run debug run-1 --project acme --tenant north`"},
 	} {
+		placement, drill := want.placement, want.drill
 		srv, paths := dashboardChatServer(t)
-		e, out, _ := newTestEnv(t, srv, "")
+		e, out, _ := newTestEnv(t, srv, "table")
 		dir := t.TempDir()
 		if err := run(t, e, "run", "inspect", srv.URL+path, "--out-dir", dir); err != nil {
 			t.Fatalf("%s: %v", path, err)
@@ -61,7 +67,7 @@ func TestRunInspectDashboardChat(t *testing.T) {
 			t.Fatalf("full file out of order or without the card:\n%s", body)
 		}
 		idx, _ := os.ReadFile(index)
-		if !strings.Contains(string(idx), "rp run debug run-1 --project acme") || strings.Contains(string(idx), "proposed_value") {
+		if !strings.Contains(string(idx), drill) || strings.Contains(string(idx), "proposed_value") {
 			t.Fatalf("index wants the drill command and no card bodies:\n%s", idx)
 		}
 		for _, p := range *paths {
@@ -80,7 +86,7 @@ func TestRunInspectDashboardChatRefusals(t *testing.T) {
 	}{
 		{name: "no conversation", path: "/projects/acme/chat", want: "names no conversation"},
 		{name: "new chat", path: "/projects/acme/chat?thread=new", want: "names no conversation"},
-		{name: "other project", path: "/projects/other/chat?thread=" + chatID, want: "no such session", requests: true},
+		{name: "other project", path: "/projects/other/chat?thread=" + chatID, want: "unknown project"},
 		{name: "unknown id", path: "/projects/acme/chat?thread=00000000-0000-4000-8000-000000000000", want: "no such session", requests: true},
 		{name: "contradicting flag", path: "/projects/acme/chat?thread=" + chatID, args: []string{"--project", "other"}, want: "contradicts the link"},
 		{name: "not a chat page", path: "/projects/acme/rules?thread=" + chatID, want: "not a ReplyPen link"},
@@ -105,13 +111,8 @@ func TestRunInspectDashboardChatOtherHost(t *testing.T) {
 	srv, paths := dashboardChatServer(t)
 	e, _, _ := newTestEnv(t, srv, "table")
 	err := run(t, e, "run", "inspect", "https://staging.replypen.com/projects/acme/chat?thread="+chatID)
-	if err == nil || !strings.Contains(err.Error(), "your login is for") {
-		t.Fatalf("err = %v, want the host mismatch", err)
-	}
-	for _, p := range *paths {
-		if strings.Contains(p, chatID) {
-			t.Fatalf("asked the login's host for a conversation on another host: %s", p)
-		}
+	if err == nil || !strings.Contains(err.Error(), "your login is for") || len(*paths) != 0 {
+		t.Fatalf("err = %v, requests = %v; want a host mismatch before any request", err, *paths)
 	}
 }
 
