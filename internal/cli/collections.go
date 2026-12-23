@@ -2,7 +2,10 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
+	"os"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -177,27 +180,39 @@ func collectionSingular(resource string) string {
 	return strings.TrimSuffix(resource, "s")
 }
 
-// verbSubCmd is a no-body item-verb (rotate/revoke) over POST /api/v1/<resource>/<id>/<verb>.
-func verbSubCmd(e *env, resource, idHelp, verb, short string) *cobra.Command {
+// connectionRotateCmd reads the new secret from stdin only: an argument would sit in shell history and
+// the process list. A multi-field connector takes one JSON object, as its connect form seals it.
+func connectionRotateCmd(e *env) *cobra.Command {
 	return &cobra.Command{
-		Use:   verb + " <" + idHelp + ">",
-		Short: short,
-		Args:  cobra.ExactArgs(1),
+		Use:   "rotate <id>",
+		Short: "Replace a connection's secret with the one on stdin",
+		Long: "Replace a connection's secret with the one read from stdin (never an argument). A connector with\n" +
+			"several fields takes one JSON object, e.g. {\"APP_ID\":\"…\",\"APP_TOKEN\":\"…\"}.\n\n" +
+			"  print-secret | rp project connection rotate <id>",
+		Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
+			in := e.in
+			if in == nil {
+				in = os.Stdin
+			}
+			raw, err := io.ReadAll(io.LimitReader(in, 1<<20))
+			if err != nil {
+				return err
+			}
+			token := strings.TrimSpace(string(raw))
+			if token == "" {
+				return errors.New("rotate reads the new secret from stdin, and stdin was empty")
+			}
 			c, err := e.newClient()
 			if err != nil {
 				return err
 			}
-			item, raw, err := c.Verb(e.ctx(), resource, args[0], verb, e.scopeProject(), collectionTenant(e, resource))
+			item, body, err := c.VerbWithBody(e.ctx(), "connections", args[0], "rotate", e.scopeProject(), collectionTenant(e, "connections"), map[string]any{"token": token})
 			if err != nil {
 				return err
 			}
 			if e.jsonOut() {
-				return e.renderJSON(resource+"-"+verb+"-"+args[0], raw)
-			}
-			if len(item) == 0 {
-				_, _ = fmt.Fprintf(e.out, "%s %s: %s ok\n", resource, args[0], verb)
-				return nil
+				return e.renderJSON("connections-rotate-"+args[0], body)
 			}
 			render.Item(e.out, item)
 			return nil
@@ -226,7 +241,7 @@ func newConnectionCmd(e *env) *cobra.Command {
 		addSubCmd(e, "connections"),
 		connectionProbeCmd(e),
 		connectionRevealCmd(e),
-		verbSubCmd(e, "connections", "id", "rotate", "Rotate a connection's secret"),
+		connectionRotateCmd(e),
 		connectionRmCmd(e),
 	)
 	return cmd

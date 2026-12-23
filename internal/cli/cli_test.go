@@ -911,6 +911,9 @@ func stubServer(t *testing.T) *httptest.Server {
 	})
 	mux.HandleFunc("POST /api/v1/connections/{id}/rotate", func(w http.ResponseWriter, r *http.Request) {
 		requireAuth(t, r)
+		if body := readBody(t, r); body != `{"token":"new-secret"}` {
+			t.Fatalf("rotate body = %s", body)
+		}
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"id":"` + r.PathValue("id") + `","status":"active","rotated":true}`))
 	})
@@ -1875,6 +1878,25 @@ func run(t *testing.T, e *env, args ...string) error {
 	root.SetOut(e.out)
 	root.SetErr(e.err)
 	return root.Execute()
+}
+
+// The new secret arrives on stdin (the stub refuses any other body); without one nothing is sent.
+func TestConnectionRotateReadsTheSecretFromStdin(t *testing.T) {
+	srv := stubServer(t)
+	defer srv.Close()
+	const id = "11111111-1111-1111-1111-111111111111"
+	e, out, _ := newTestEnv(t, srv, "table")
+	e.in = strings.NewReader("new-secret\n")
+	if err := run(t, e, "project", "connection", "rotate", id); err != nil {
+		t.Fatalf("rotate: %v", err)
+	}
+	assertGolden(t, "connection_rotate.golden", out.String())
+
+	e, _, _ = newTestEnv(t, srv, "table")
+	e.in = strings.NewReader("")
+	if err := run(t, e, "project", "connection", "rotate", id); err == nil || !strings.Contains(err.Error(), "stdin") {
+		t.Fatalf("empty stdin: %v", err)
+	}
 }
 
 func TestConnectionProbeSendsSpreadsheet(t *testing.T) {

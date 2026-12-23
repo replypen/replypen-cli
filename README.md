@@ -650,7 +650,7 @@ help using `go test ./internal/cli -update`.
 | `rp project connection probe` | Probe an integration capability grant |
 | `rp project connection reveal` | Print a connection's secret (sensitive, shown once) |
 | `rp project connection rm` | Revoke and delete a connection |
-| `rp project connection rotate` | Rotate a connection's secret |
+| `rp project connection rotate` | Replace a connection's secret with the one on stdin |
 | `rp project connection` | Manage outbound integration connections |
 | `rp project corpus download` | Download an export artifact (Markdown corpus or templates JSON) |
 | `rp project corpus get` | Show one export |

@@ -33,7 +33,6 @@ func TestTableGolden(t *testing.T) {
 		{"ConnectionListTable", []string{"project", "connection", "ls"}, "connection_ls.golden"},
 		{"ConnectionAddTable", []string{"project", "connection", "add", "name=podio", "kind=api_key"}, "connection_add.golden"},
 		{"ConnectionProbeTable", []string{"project", "connection", "probe", "notion.write", "--write", "--notion-page", "page-123", "--cleanup"}, "connection_probe.golden"},
-		{"ConnectionRotateTable", []string{"project", "connection", "rotate", "11111111-1111-1111-1111-111111111111"}, "connection_rotate.golden"},
 		{"MemberListTable", []string{"project", "member", "ls"}, "member_ls.golden"},
 		{"MemberAddTable", []string{"project", "member", "add", "id=carol@acme.test", "role=editor"}, "member_add.golden"},
 		{"MailboxWatchedListTable", []string{"project", "mailbox", "ls"}, "mailbox_watched_ls.golden"},

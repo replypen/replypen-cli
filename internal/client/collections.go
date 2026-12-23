@@ -144,14 +144,19 @@ func (c *Client) Patch(ctx context.Context, resource, id string, body map[string
 	return c.itemWrite(ctx, http.MethodPatch, path, body)
 }
 
-// Verb posts POST /api/v1/<resource>/<id>/<verb> (reveal/rotate/revoke) with no body, returning the
+// Verb posts POST /api/v1/<resource>/<id>/<verb> (reveal/revoke) with no body, returning the
 // verb's flat response (e.g. {"secret":…}) + raw body.
 func (c *Client) Verb(ctx context.Context, resource, id, verb, project, tenant string) (Item, json.RawMessage, error) {
+	return c.VerbWithBody(ctx, resource, id, verb, project, tenant, nil)
+}
+
+// VerbWithBody is Verb for one that takes input (a connection rotate carries the new secret).
+func (c *Client) VerbWithBody(ctx context.Context, resource, id, verb, project, tenant string, body map[string]any) (Item, json.RawMessage, error) {
 	path, err := collectionPath(resource, id, verb, project, tenant)
 	if err != nil {
 		return nil, nil, err
 	}
-	return c.itemWrite(ctx, http.MethodPost, path, nil)
+	return c.itemWrite(ctx, http.MethodPost, path, body)
 }
 
 // Delete sends DELETE /api/v1/<resource>/<id>. A 204/empty body is fine; any returned body is passed

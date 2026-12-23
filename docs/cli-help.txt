@@ -2115,7 +2115,7 @@ Available Commands:
   add         Create a connection
   probe       Probe an integration capability grant
   reveal      Print a connection's secret (sensitive, shown once)
-  rotate      Rotate a connection's secret
+  rotate      Replace a connection's secret with the one on stdin
   rm          Revoke and delete a connection
 
 Global Flags:
@@ -2202,7 +2202,10 @@ Global Flags:
       --tenant string    override the login tenant where supported (default: RC_TENANT)
 
 $ rp project connection rotate --help
-Rotate a connection's secret
+Replace a connection's secret with the one read from stdin (never an argument). A connector with
+several fields takes one JSON object, e.g. {"APP_ID":"…","APP_TOKEN":"…"}.
+
+  print-secret | rp project connection rotate <id>
 
 Usage:
   rp project connection rotate <id> [flags]
